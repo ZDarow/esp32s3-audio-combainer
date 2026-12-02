@@ -1,0 +1,53 @@
+# ESP32-S3 Audio Combainer — .gitignore
+
+## ESP-IDF / ESP-ADF build artifacts
+build/
+sdkconfig
+sdkconfig.old
+sdkconfig.defaults
+*.elf
+*.bin
+*.map
+*.hex
+*.uf2
+*.nvs
+*.csv
+.flash.bin
+.esp-idf/
+.espressif/
+
+## PlatformIO
+.pio/
+.pioenvs/
+.piolibdeps/
+
+## Arduino
+*.hex
+*.bin
+
+## IDE and editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+*.log
+
+## Logs and temp
+*.log
+tmp/
+temp/
+*.tmp
+
+## Local configuration
+local.conf
+*.local
+secrets.json
+*.secret
+
+## Documentation build
+docs/_build/
+site/
+*.md.bak

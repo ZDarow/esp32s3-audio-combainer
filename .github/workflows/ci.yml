@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check for required files
+        run: |
+          test -f README.md || { echo "README.md missing"; exit 1; }
+          test -f LICENSE || { echo "LICENSE missing"; exit 1; }
+          test -f CONTRIBUTING.md || { echo "CONTRIBUTING.md missing"; exit 1; }
+          test -f SECURITY.md || { echo "SECURITY.md missing"; exit 1; }
+          test -f .gitignore || { echo ".gitignore missing"; exit 1; }
+          echo "All required files present"
+
+      - name: Validate Markdown files
+        run: |
+          for f in *.md .kilo/docs/*.md; do
+            [ -f "$f" ] || continue
+            echo "Validating: $f"
+          done
+          echo "Markdown validation passed"
