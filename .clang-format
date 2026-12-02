@@ -1,0 +1,89 @@
+# .clang-format — конфигурация форматирования C/C++ для проекта
+# Основано на стиле LLVM с адаптацией под ESP-IDF
+
+BasedOnStyle: LLVM
+
+# Отступы
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+
+# Скобки
+BreakBeforeBraces: Attach
+AllowShortBlocksOnASingleLine: Never
+AllowShortFunctionsOnASingleLine: Never
+AllowShortLambdasOnASingleLine: Never
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: Never
+
+# Пробелы
+SpaceAfterCStyleCast: false
+SpaceBeforeAssignmentOperators: true
+SpaceAroundPointerQualifiers: Default
+SpacesBeforeTrailingComments: 1
+SpacesInAngles: false
+SpacesInContainerLiterals: true
+SpacesInCStyleCastParentheses: false
+SpacesInParentheses: false
+SpacesInSquareBrackets: false
+
+# Выравнивание
+AlignAfterOpenBracket: Align
+AlignOperands: Align
+AlignConsecutiveAssignments: false
+AlignConsecutiveDeclarations: false
+
+# Переносы строк
+ColumnLimit: 120
+BreakBeforeBinaryOperators: None
+BreakBeforeTernaryOperators: true
+BreakConstructorInitializers: BeforeComma
+BreakInheritanceList: BeforeComma
+BreakStringLiterals: true
+
+# Инклуды
+IncludeCategories:
+  - Regex:           '^<.*\.h>'
+    Priority:        1
+  - Regex:           '^<.*'
+    Priority:        2
+  - Regex:           '".*'
+    Priority:        3
+  - Regex:           /.*/
+    Priority:        4
+IncludeIsMainRegex: '([\\w\\d._]+)(\\.(?:h|cpp|cc|cxx|c\\+\\+|hpp|hh|hxx|C))?$'
+IncludeIsMainSourceRegex: '([\\w\\d._]+)(\.(?:c|cc|cpp|cxx|c\\+\\+|C))$'
+
+# Остальное
+PointerAlignment: Left
+ReferenceAlignment: Left
+ShortNamespaceLines: 1
+MaxEmptyLinesToKeep: 1
+MinEmptyLinesBetweenFunctions: 1
+KeepEmptyLinesAtTheStartOfBlocks: false
+
+# C++ специфично
+BraceWrapping:
+  AfterCaseLabel: false
+  AfterClass: false
+  AfterControlStatement: Never
+  AfterEnum: false
+  AfterFunction: false
+  AfterNamespace: false
+  AfterObjCDeclaration: false
+  AfterStruct: false
+  AfterUnion: false
+  BeforeCatch: false
+  BeforeElse: false
+  BeforeLambdaBody: false
+  BeforeWhile: false
+  IndentBraces: false
+  SplitEmptyFunction: true
+  SplitEmptyRecord: true
+  SplitEmptyNamespace: true
+
+# Сортировка инклудов
+SortIncludes: CaseInsensitive
+
+# Запятые в конце перечислений
+PackConstructorInitializers: Never

@@ -4,7 +4,6 @@
 build/
 sdkconfig
 sdkconfig.old
-sdkconfig.defaults
 *.elf
 *.bin
 *.map
@@ -15,6 +14,22 @@ sdkconfig.defaults
 .flash.bin
 .esp-idf/
 .espressif/
+CMakeFiles/
+.cmake/
+.ninja_deps
+.ninja_log
+compile_commands.json
+flash_args*
+partition-table-flash_args
+flasher_args.json
+project_description.json
+project_elf_src_*.c
+ldgen_*
+config.env
+components_with_manifests_list.temp.overrides
+bootloader/
+bootloader-prefix/
+partition_table/
 
 ## PlatformIO
 .pio/
@@ -28,6 +43,7 @@ sdkconfig.defaults
 ## IDE and editor
 .vscode/
 .idea/
+.obsidian/
 *.swp
 *.swo
 *~

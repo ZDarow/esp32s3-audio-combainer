@@ -1,0 +1,299 @@
+# .clang-tidy — конфигурация линтера C/C++ для проекта
+# Основано на рекомендациях ESP-IDF с адаптацией под проект
+
+Checks: >
+  -*,
+  clang-analyzer-*,
+  clang-diagnostic-*,
+  clang-format-*,
+  cppcoreguidelines-*,
+  bugprone-*,
+  performance-*,
+  portability-*,
+  readability-*,
+  misc-*,
+  modernize-*,
+  -cppcoreguidelines-avoid-magic-numbers,
+  -cppcoreguidelines-avoid-non-const-global-variables,
+  -cppcoreguidelines-pro-type-vararg,
+  -cppcoreguidelines-pro-bounds-pointer-arithmetic,
+  -cppcoreguidelines-pro-type-member-init,
+  -cppcoreguidelines-pro-type-reinterpret-cast,
+  -cppcoreguidelines-pro-type-static-cast-downcast,
+  -cppcoreguidelines-pro-type-union-access,
+  -cppcoreguidelines-special-member-functions,
+  -cppcoreguidelines-owning-memory,
+  -cppcoreguidelines-no-malloc,
+  -readability-magic-number,
+  -readability-function-cognitive-complexity,
+  -readability-identifier-length,
+  -readability-isolate-declaration,
+  -readability-avoid-const-params-in-decls,
+  -readability-non-const-parameter,
+  -modernize-use-nodiscard,
+  -modernize-use-trailing-return-type,
+  -modernize-use-default-member-init,
+  -modernize-use-using,
+  -modernize-use-equals-default,
+  -modernize-use-equals-delete,
+  -modernize-use-emplace,
+  -modernize-use-auto,
+  -modernize-use-bool-literals-initialization,
+  -modernize-use-transparent-functors,
+  -modernize-use-uncaught-exceptions,
+  -modernize-deprecated-headers,
+  -modernize-deprecated-boost-bind,
+  -modernize-deprecated-boost-function,
+  -modernize-deprecated-boost-optional,
+  -modernize-deprecated-boost-tuple,
+  -modernize-deprecated-boost-variant,
+  -modernize-deprecated-boost-any,
+  -modernize-deprecated-boost-function-types,
+  -modernize-deprecated-boost-function-factory,
+  -modernize-deprecated-boost-function-object,
+  -modernize-deprecated-boost-function-object-factory,
+  -modernize-deprecated-boost-function-object-reference,
+  -modernize-deprecated-boost-function-object-reference-factory,
+  -modernize-deprecated-boost-function-object-reference-reference,
+  -modernize-deprecated-boost-function-object-reference-reference-factory,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-exception-escape,
+  -bugprone-macro-parentheses,
+  -bugprone-macro-repeated-side-effects,
+  -bugprone-misplaced-widening-cast,
+  -bugprone-move-forwarding-reference,
+  -bugprone-narrowing-conversions,
+  -bugprone-not-null-terminated-result,
+  -bugprone-suspicious-memset,
+  -bugprone-suspicious-memcpy-usage,
+  -bugprone-suspicious-missing-return,
+  -bugprone-suspicious-semicolon,
+  -bugprone-suspicious-string-compare,
+  -bugprone-suspicious-include,
+  -bugprone-suspicious-include-order,
+  -bugprone-suspicious-include-style,
+  -bugprone-suspicious-include-guard,
+  -bugprone-suspicious-include-guard-style,
+  -bugprone-suspicious-include-guard-name,
+  -bugprone-suspicious-include-guard-value,
+  -bugprone-suspicious-include-guard-prefix,
+  -bugprone-suspicious-include-guard-suffix,
+  -bugprone-suspicious-include-guard-case,
+  -bugprone-suspicious-include-guard-underscore,
+  -bugprone-suspicious-include-guard-dash,
+  -bugprone-suspicious-include-guard-dot,
+  -bugprone-suspicious-include-guard-colon,
+  -bugprone-suspicious-include-guard-semicolon,
+  -bugprone-suspicious-include-guard-comma,
+  -bugprone-suspicious-include-guard-brace,
+  -bugprone-suspicious-include-guard-bracket,
+  -bugprone-suspicious-include-guard-paren,
+  -bugprone-suspicious-include-guard-angle,
+  -bugprone-suspicious-include-guard-star,
+  -bugprone-suspicious-include-guard-plus,
+  -bugprone-suspicious-include-guard-minus,
+  -bugprone-suspicious-include-guard-equal,
+  -bugprone-suspicious-include-guard-exclamation,
+  -bugprone-suspicious-include-guard-tilde,
+  -bugprone-suspicious-include-guard-percent,
+  -bugprone-suspicious-include-guard-caret,
+  -bugprone-suspicious-include-guard-ampersand,
+  -bugprone-suspicious-include-guard-bar,
+  -bugprone-suspicious-include-guard-question,
+  -bugprone-suspicious-include-guard-coloncolon,
+  -bugprone-suspicious-include-guard-doublequote,
+  -bugprone-suspicious-include-guard-singlequote,
+  -bugprone-suspicious-include-guard-backtick,
+  -bugprone-suspicious-include-guard-dollar,
+  -bugprone-suspicious-include-guard-underscore-underscore,
+  -bugprone-suspicious-include-guard-underscore-dash,
+  -bugprone-suspicious-include-guard-underscore-dot,
+  -bugprone-suspicious-include-guard-underscore-colon,
+  -bugprone-suspicious-include-guard-underscore-semicolon,
+  -bugprone-suspicious-include-guard-underscore-comma,
+  -bugprone-suspicious-include-guard-underscore-brace,
+  -bugprone-suspicious-include-guard-underscore-bracket,
+  -bugprone-suspicious-include-guard-underscore-paren,
+  -bugprone-suspicious-include-guard-underscore-angle,
+  -bugprone-suspicious-include-guard-underscore-star,
+  -bugprone-suspicious-include-guard-underscore-plus,
+  -bugprone-suspicious-include-guard-underscore-minus,
+  -bugprone-suspicious-include-guard-underscore-equal,
+  -bugprone-suspicious-include-guard-underscore-exclamation,
+  -bugprone-suspicious-include-guard-underscore-tilde,
+  -bugprone-suspicious-include-guard-underscore-percent,
+  -bugprone-suspicious-include-guard-underscore-caret,
+  -bugprone-suspicious-include-guard-underscore-ampersand,
+  -bugprone-suspicious-include-guard-underscore-bar,
+  -bugprone-suspicious-include-guard-underscore-question,
+  -bugprone-suspicious-include-guard-underscore-coloncolon,
+  -bugprone-suspicious-include-guard-underscore-doublequote,
+  -bugprone-suspicious-include-guard-underscore-singlequote,
+  -bugprone-suspicious-include-guard-underscore-backtick,
+  -bugprone-suspicious-include-guard-underscore-dollar
+
+CheckOptions:
+  - key:   clang-format:FormatStyle
+    value: LLVM
+  - key:   readability-identifier-naming.AbstractClassCase
+    value: CamelCase
+  - key:   readability-identifier-naming.AbstractClassPrefix
+    value: ''
+  - key:   readability-identifier-naming.AbstractClassSuffix
+    value: ''
+  - key:   readability-identifier-naming.ClassCase
+    value: CamelCase
+  - key:   readability-identifier-naming.ClassPrefix
+    value: ''
+  - key:   readability-identifier-naming.ClassSuffix
+    value: ''
+  - key:   readability-identifier-naming.ConstantCase
+    value: UPPER_CASE
+  - key:   readability-identifier-naming.ConstantPrefix
+    value: ''
+  - key:   readability-identifier-naming.ConstantSuffix
+    value: ''
+  - key:   readability-identifier-naming.ConstantExpressionCase
+    value: UPPER_CASE
+  - key:   readability-identifier-naming.ConstantExpressionPrefix
+    value: ''
+  - key:   readability-identifier-naming.ConstantExpressionSuffix
+    value: ''
+  - key:   readability-identifier-naming.EnumerationCase
+    value: CamelCase
+  - key:   readability-identifier-naming.EnumerationPrefix
+    value: ''
+  - key:   readability-identifier-naming.EnumerationSuffix
+    value: ''
+  - key:   readability-identifier-naming.EnumeratorCase
+    value: UPPER_CASE
+  - key:   readability-identifier-naming.EnumeratorPrefix
+    value: ''
+  - key:   readability-identifier-naming.EnumeratorSuffix
+    value: ''
+  - key:   readability-identifier-naming.FunctionCase
+    value: lower_case
+  - key:   readability-identifier-naming.FunctionPrefix
+    value: ''
+  - key:   readability-identifier-naming.FunctionSuffix
+    value: ''
+  - key:   readability-identifier-naming.MacroCase
+    value: UPPER_CASE
+  - key:   readability-identifier-naming.MacroPrefix
+    value: ''
+  - key:   readability-identifier-naming.MacroSuffix
+    value: ''
+  - key:   readability-identifier-naming.MemberCase
+    value: lower_case
+  - key:   readability-identifier-naming.MemberPrefix
+    value: ''
+  - key:   readability-identifier-naming.MemberSuffix
+    value: ''
+  - key:   readability-identifier-naming.MethodCase
+    value: lower_case
+  - key:   readability-identifier-naming.MethodPrefix
+    value: ''
+  - key:   readability-identifier-naming.MethodSuffix
+    value: ''
+  - key:   readability-identifier-naming.NamespaceCase
+    value: lower_case
+  - key:   readability-identifier-naming.NamespacePrefix
+    value: ''
+  - key:   readability-identifier-naming.NamespaceSuffix
+    value: ''
+  - key:   readability-identifier-naming.PrivateMemberCase
+    value: lower_case
+  - key:   readability-identifier-naming.PrivateMemberPrefix
+    value: ''
+  - key:   readability-identifier-naming.PrivateMemberSuffix
+    value: ''
+  - key:   readability-identifier-naming.ProtectedMemberCase
+    value: lower_case
+  - key:   readability-identifier-naming.ProtectedMemberPrefix
+    value: ''
+  - key:   readability-identifier-naming.ProtectedMemberSuffix
+    value: ''
+  - key:   readability-identifier-naming.PublicMemberCase
+    value: lower_case
+  - key:   readability-identifier-naming.PublicMemberPrefix
+    value: ''
+  - key:   readability-identifier-naming.PublicMemberSuffix
+    value: ''
+  - key:   readability-identifier-naming.StaticConstantCase
+    value: UPPER_CASE
+  - key:   readability-identifier-naming.StaticConstantPrefix
+    value: ''
+  - key:   readability-identifier-naming.StaticConstantSuffix
+    value: ''
+  - key:   readability-identifier-naming.StaticVariableCase
+    value: lower_case
+  - key:   readability-identifier-naming.StaticVariablePrefix
+    value: ''
+  - key:   readability-identifier-naming.StaticVariableSuffix
+    value: ''
+  - key:   readability-identifier-naming.StructCase
+    value: CamelCase
+  - key:   readability-identifier-naming.StructPrefix
+    value: ''
+  - key:   readability-identifier-naming.StructSuffix
+    value: ''
+  - key:   readability-identifier-naming.TemplateParameterCase
+    value: CamelCase
+  - key:   readability-identifier-naming.TemplateParameterPrefix
+    value: ''
+  - key:   readability-identifier-naming.TemplateParameterSuffix
+    value: ''
+  - key:   readability-identifier-naming.TypeAliasCase
+    value: CamelCase
+  - key:   readability-identifier-naming.TypeAliasPrefix
+    value: ''
+  - key:   readability-identifier-naming.TypeAliasSuffix
+    value: ''
+  - key:   readability-identifier-naming.TypeTemplateParameterCase
+    value: CamelCase
+  - key:   readability-identifier-naming.TypeTemplateParameterPrefix
+    value: ''
+  - key:   readability-identifier-naming.TypeTemplateParameterSuffix
+    value: ''
+  - key:   readability-identifier-naming.VariableCase
+    value: lower_case
+  - key:   readability-identifier-naming.VariablePrefix
+    value: ''
+  - key:   readability-identifier-naming.VariableSuffix
+    value: ''
+  - key:   readability-identifier-naming.GlobalVariableCase
+    value: lower_case
+  - key:   readability-identifier-naming.GlobalVariablePrefix
+    value: ''
+  - key:   readability-identifier-naming.GlobalVariableSuffix
+    value: ''
+  - key:   readability-identifier-naming.StaticConstantPrefix
+    value: ''
+  - key:   readability-identifier-naming.StaticConstantSuffix
+    value: ''
+  - key:   readability-identifier-naming.StaticVariablePrefix
+    value: ''
+  - key:   readability-identifier-naming.StaticVariableSuffix
+    value: ''
+  - key:   readability-identifier-naming.UnionCase
+    value: CamelCase
+  - key:   readability-identifier-naming.UnionPrefix
+    value: ''
+  - key:   readability-identifier-naming.UnionSuffix
+    value: ''
+  - key:   readability-identifier-naming.ValueTemplateParameterCase
+    value: CamelCase
+  - key:   readability-identifier-naming.ValueTemplateParameterPrefix
+    value: ''
+  - key:   readability-identifier-naming.ValueTemplateParameterSuffix
+    value: ''
+  - key:   readability-identifier-naming.VariableTemplateParameterCase
+    value: CamelCase
+  - key:   readability-identifier-naming.VariableTemplateParameterPrefix
+    value: ''
+  - key:   readability-identifier-naming.VariableTemplateParameterSuffix
+    value: ''
+  - key:   readability-non-const-parameter:AllowPointerToNonConstParameter
+    value: '1'
+  - key:   readability-non-const-parameter:AllowReferenceToNonConstParameter
+    value: '1'

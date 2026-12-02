@@ -1,0 +1,44 @@
+# Версии инструментов для проекта Аудиокомбайн на ESP32-S3
+# Дата фиксации: 02.12.2026
+
+# ОС
+OS=Linux Mint 22.3 (Zena), x86_64, ядро 7.0.0-44-generic
+
+# ESP-IDF (основная среда разработки)
+ESP_IDF_VERSION=5.5.6
+ESP_IDF_PATH=$HOME/.espressif/release-v5.5/esp-idf
+
+# ESP-ADF (аудиопайплайн)
+ESP_ADF_PATH=$HOME/esp-adf
+ESP_ADF_SOURCE=https://github.com/espressif/esp-adf.git
+
+# Инструменты сборки
+CMAKE_VERSION=3.28.3
+NINJA_VERSION=1.11.1
+MAKE_VERSION=4.3
+
+# Компиляторы
+GCC_VERSION=13.3.0
+GXX_VERSION=13.3.0
+
+# Инструменты прошивки и отладки
+ESPTOOL_PATH=$HOME/.local/bin/esptool
+PIO_PATH=$HOME/.platformio/penv/bin/pio
+OPENOCD=не установлен
+DFU_UTIL_VERSION=0.11
+
+# Языки и среды
+PYTHON_VERSION=3.12.3
+PIP_VERSION=26.2.1
+NODE_VERSION=v24.19.0
+NPM_VERSION=12.0.2
+GIT_VERSION=2.43.0
+
+# Сетевые и отладочные инструменты
+CURL_VERSION=8.5.0
+WGET_VERSION=1.21.4
+TSHARK_VERSION=4.6.6
+MINICOM_VERSION=2.9
+
+# Целевой чип
+TARGET_CHIP=esp32s3

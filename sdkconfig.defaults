@@ -1,0 +1,18 @@
+# ESP32-S3 Audio Combainer — конфигурация по умолчанию (Kconfig)
+# Применяется автоматически при первой сборке
+
+# Целевой чип
+CONFIG_IDF_TARGET_ESP32S3=y
+
+# Системные события
+CONFIG_ESP_SYSTEM_EVENT_QUEUE_SIZE=32
+
+# I2S
+CONFIG_I2S_ENABLE_DEBUG_LOG=y
+
+# Логирование
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+CONFIG_LOG_COLORS=y
+
+# Мониторинг кучи
+CONFIG_HEAP_TRACING_STANDALONE=y

@@ -1,0 +1,2 @@
+source /home/mi/ESP32_internet_radio_player/gdbinit/symbols
+source /home/mi/ESP32_internet_radio_player/gdbinit/connect
