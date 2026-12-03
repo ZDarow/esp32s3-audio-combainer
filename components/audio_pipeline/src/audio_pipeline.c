@@ -29,6 +29,7 @@
 #include <esp_http_client.h>
 #include <driver/i2s_std.h>
 #include "audio_pipeline.h"
+#include "radio_prebuffer.h"
 
 static const char *TAG = "audio_pipeline";
 
@@ -122,6 +123,9 @@ typedef struct {
     bool                 stop_requested; /**< Флаг запроса остановки */
     bool                 pause_requested;/**< Флаг запроса паузы */
     int                  reconnect_count;/**< Счётчик попыток переподключения */
+
+    /* Предбуфер */
+    radio_prebuffer_config_t prebuffer; /**< Конфигурация адаптивного предбуфера */
 
     /* Статистика */
     uint32_t             bytes_played; /**< Количество воспроизведённых байт */
@@ -586,16 +590,24 @@ static void http_stream_task(void *pvParameters)
 
             pipeline_set_state(pl, AUDIO_STATE_PLAYING);
 
-            /* Проверить место в буфере */
+            /* Проверить место в буфере через адаптивный предбуфер */
             size_t available = ring_buffer_available(pl->rb);
-            if (available > pl->rb->size / 2) {
+            radio_prebuffer_plan_t plan = radio_prebuffer_plan(&pl->prebuffer, available, false);
+
+            if (!plan.should_read) {
                 /* Буфер достаточно заполнен, подождать */
                 vTaskDelay(pdMS_TO_TICKS(10));
                 continue;
             }
 
+            /* Ограничить размер чтения планом предбуфера */
+            size_t read_size = plan.max_bytes > 0 ? plan.max_bytes : HTTP_READ_CHUNK_SIZE;
+            if (read_size > HTTP_READ_CHUNK_SIZE) {
+                read_size = HTTP_READ_CHUNK_SIZE;
+            }
+
             /* Прочитать из HTTP */
-            int ret = http_stream_read(pl->http, read_buf, HTTP_READ_CHUNK_SIZE);
+            int ret = http_stream_read(pl->http, read_buf, read_size);
             if (ret <= 0) {
                 /* Поток закончился или ошибка */
                 ESP_LOGW(TAG, "HTTP поток закончен или ошибка: ret=%d", ret);
@@ -780,6 +792,9 @@ esp_err_t audio_pipeline_create(const audio_pipeline_cfg_t *cfg,
         free(pl);
         return ESP_ERR_NO_MEM;
     }
+
+    /* Инициализировать адаптивный предбуфер */
+    radio_prebuffer_config_init(&pl->prebuffer, buffer_size, HTTP_READ_CHUNK_SIZE);
 
     /* Инициализировать декодер */
     pl->decoder = calloc(1, sizeof(decoder_state_t));
