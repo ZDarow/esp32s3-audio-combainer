@@ -3,3 +3,4 @@ source "/home/mi/.espressif/release-v5.5/esp-idf/components/esp_app_format/Kconf
 source "/home/mi/.espressif/release-v5.5/esp-idf/components/esp_rom/Kconfig.projbuild"
 source "/home/mi/.espressif/release-v5.5/esp-idf/components/esptool_py/Kconfig.projbuild"
 source "/home/mi/.espressif/release-v5.5/esp-idf/components/partition_table/Kconfig.projbuild"
+source "Kconfig.projbuild"

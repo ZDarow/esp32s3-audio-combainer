@@ -25,6 +25,7 @@
 #include <esp_err.h>
 #include <esp_log.h>
 #include <esp_netif.h>
+#include <esp_crt_bundle.h>
 #include <esp_http_client.h>
 #include <driver/i2s_std.h>
 #include "audio_pipeline.h"
@@ -391,6 +392,8 @@ static esp_err_t http_stream_create(http_stream_t **out, const char *url)
         .timeout_ms = 10000,
         .buffer_size = HTTP_READ_CHUNK_SIZE,
         .keep_alive_enable = true,
+        .skip_cert_common_name_check = true,
+        .crt_bundle_attach = esp_crt_bundle_attach,
     };
 
     http->client = esp_http_client_init(&config);

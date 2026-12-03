@@ -1,0 +1,16 @@
+menu "Настройка Wi-Fi"
+
+config WIFI_SSID
+    string "SSID Wi-Fi сети"
+    default "Keenetic"
+    help
+        Имя беспроводной сети к которой будет подключаться устройство.
+
+config WIFI_PASSWORD
+    string "Пароль Wi-Fi сети"
+    default ""
+    help
+        Пароль беспроводной сети. Оставьте пустым для открытых сетей.
+        ⚠️  НЕ коммитьте реальный пароль в репозиторий!
+
+endmenu

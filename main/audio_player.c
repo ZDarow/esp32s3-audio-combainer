@@ -3,10 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Точка входа приложения: аудиокомбайн на ESP32-S3
- * Этап P2: Аудиопайплайн (ESP-ADF / потоковое аудио)
+ * Этап P2: Аудиопайплайн + Wi-Fi подключение
  *
  * Архитектура:
- *   app_main → audio_pipeline → HTTP stream → Декодер → Буфер → I2S → DAC/Кодек
+ *   app_main → Wi-Fi STA → audio_pipeline → HTTP stream → Декодер → Буфер → I2S → DAC/Кодек
  */
 
 #include <stdio.h>
@@ -15,14 +15,16 @@
 #include "freertos/task.h"
 #include "esp_log.h"
 #include "audio_pipeline.h"
+#include "wifi_sta.h"
+#include "wifi_config.h"
 
 static const char *TAG = "audio_player";
 
 /* Тестовые URL аудиопотоков (публичные потоки для проверки) */
 static const char *TEST_STREAM_URLS[] = {
-    "https://dl.espressif.com/dl/audio/gs-16b-2c-44100hz.mp3",
-    "https://dl.espressif.com/dl/audio/ff-16b-2c-44100hz.aac",
-    "https://dl.espressif.com/dl/audio/gs-16b-2c-44100hz.wav",
+    "http://icecast.omroep.nl/3fm-bb-mp3",
+    "http://stream.rcs.revma.com/yrh93h670z8uv",
+    "http://dl.espressif.com/dl/audio/gs-16b-2c-44100hz.wav",
 };
 #define TEST_STREAM_COUNT (sizeof(TEST_STREAM_URLS) / sizeof(TEST_STREAM_URLS[0]))
 
@@ -61,12 +63,51 @@ static void audio_event_handler(audio_event_t event, const void *data,
     }
 }
 
+/* Подключиться к Wi-Fi и дождаться IP-адреса */
+static esp_err_t wifi_connect_and_wait(void)
+{
+    esp_err_t ret;
+
+    ESP_LOGI(TAG, "Инициализация Wi-Fi STA...");
+    ret = app_wifi_init();
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Не удалось инициализировать Wi-Fi: %s", esp_err_to_name(ret));
+        return ret;
+    }
+
+    ESP_LOGI(TAG, "Подключение к сети %s...", WIFI_SSID);
+    ret = app_wifi_connect(WIFI_SSID, WIFI_PASSWORD);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Не удалось запустить подключение к Wi-Fi: %s", esp_err_to_name(ret));
+        return ret;
+    }
+
+    esp_ip4_addr_t ip;
+    ret = app_wifi_wait_for_ip(30000, &ip);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Не удалось получить IP-адрес: %s", esp_err_to_name(ret));
+        return ret;
+    }
+
+    ESP_LOGI(TAG, "Wi-Fi подключён, IP: " IPSTR, IP2STR(&ip));
+    return ESP_OK;
+}
+
 void app_main(void)
 {
-    ESP_LOGI(TAG, "Аудиокомбайн на ESP32-S3 — P2: Аудиопайплайн");
+    ESP_LOGI(TAG, "Аудиокомбайн на ESP32-S3 — P2: Аудиопайплайн + Wi-Fi");
     ESP_LOGI(TAG, "GPIO: WS=4, BCLK=5, DOUT=6, MCLK=NC");
 
-    /* Настроить конфигурацию пайплайна */
+    /* 1. Подключиться к Wi-Fi */
+    esp_err_t ret = wifi_connect_and_wait();
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Wi-Fi подключение не удалось, продолжаем без сети");
+        /* Продолжаем работу — пайплайн попробует подключиться позже через автопереподключение */
+    } else {
+        ESP_LOGI(TAG, "Wi-Fi готов, запускаем аудиопайплайн...");
+    }
+
+    /* 2. Настроить конфигурацию пайплайна */
     audio_pipeline_cfg_t cfg = AUDIO_PIPELINE_CFG_DEFAULT();
     cfg.url = TEST_STREAM_URLS[0];  /* Первый тестовый поток */
     cfg.sample_rate = 44100;
@@ -76,8 +117,8 @@ void app_main(void)
     cfg.volume = 80;
     cfg.auto_reconnect = true;
 
-    /* Создать аудиопайплайн */
-    esp_err_t ret = audio_pipeline_create(&cfg, audio_event_handler, NULL, &g_pipeline);
+    /* 3. Создать аудиопайплайн */
+    ret = audio_pipeline_create(&cfg, audio_event_handler, NULL, &g_pipeline);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Не удалось создать аудиопайплайн: %s", esp_err_to_name(ret));
         return;
@@ -85,7 +126,7 @@ void app_main(void)
 
     ESP_LOGI(TAG, "Аудиопайплайн создан, начинаем воспроизведение...");
 
-    /* Начать воспроизведение */
+    /* 4. Начать воспроизведение */
     ret = audio_pipeline_play(g_pipeline);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Не удалось начать воспроизведение: %s", esp_err_to_name(ret));
@@ -94,7 +135,7 @@ void app_main(void)
         return;
     }
 
-    /* Мониторинг состояния в фоновом режиме */
+    /* 5. Мониторинг состояния в фоновом режиме */
     while (1) {
         audio_state_t state;
         audio_pipeline_get_state(g_pipeline, &state);
@@ -105,8 +146,9 @@ void app_main(void)
         uint32_t position_ms;
         audio_pipeline_get_position(g_pipeline, &position_ms);
 
-        ESP_LOGI(TAG, "Состояние=%d, громкость=%d%%, позиция=%d мс",
-                 state, volume, position_ms);
+        bool wifi_connected = app_wifi_is_connected();
+        ESP_LOGI(TAG, "Состояние=%d, громкость=%d%%, позиция=%d мс, Wi-Fi=%s",
+                 state, volume, position_ms, wifi_connected ? "подключён" : "отключён");
 
         vTaskDelay(pdMS_TO_TICKS(5000));
     }

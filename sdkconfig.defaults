@@ -16,3 +16,7 @@ CONFIG_LOG_COLORS=y
 
 # Мониторинг кучи
 CONFIG_HEAP_TRACING_STANDALONE=y
+
+# Wi-Fi настройки
+CONFIG_WIFI_SSID="Keenetic"
+# CONFIG_WIFI_PASSWORD устанавливается локально в sdkconfig (не коммитить!)

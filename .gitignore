@@ -51,6 +51,9 @@ partition_table/
 Thumbs.db
 *.log
 
+## Локальные конфигурации с секретами (не коммитить)
+main/include/wifi_config.h
+
 ## Logs and temp
 *.log
 tmp/
