@@ -148,6 +148,12 @@ void app_main(void)
         return;
     }
 
+    /* Передать дескриптор пайплайна в DLNA рендерер для управления через SOAP */
+    ret = dlna_renderer_set_pipeline(g_pipeline);
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "Не удалось установить пайплайн в DLNA: %s", esp_err_to_name(ret));
+    }
+
     ESP_LOGI(TAG, "Аудиопайплайн создан, начинаем воспроизведение...");
 
     /* 4. Начать воспроизведение */

@@ -22,6 +22,7 @@
 
 #include "dlna_renderer.h"
 #include "dlna_http.h"
+#include "audio_pipeline.h"
 
 static const char *TAG = "dlna_renderer";
 
@@ -41,9 +42,14 @@ static const char *TAG = "dlna_renderer";
 /* Статус рендерера */
 static bool s_renderer_running = false;
 
+/* Дескриптор аудиопайплайна для управления воспроизведением */
+void *s_audio_pipeline = NULL;
+
 /* Состояние воспроизведения (для SOAP ответов) */
 static int s_playback_state = 0;      /* 0=stopped, 1=playing, 2=paused */
 static int s_volume = 80;             /* Громкость 0..100 */
+static bool s_mute = false;           /* Режим тишины */
+static int s_volume_before_mute = 80; /* Громкость до выключения звука */
 static char s_current_url[256] = {0}; /* Текущий URL трека */
 static char s_current_title[128] = {0}; /* Текущее название трека */
 
@@ -239,10 +245,19 @@ esp_err_t dlna_renderer_start(void)
 
     s_renderer_running = true;
 
+    /* Инициализируем систему GENA подписок */
+    esp_err_t ret = dlna_subscriptions_init();
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Не удалось инициализировать GENA подписки: %s", esp_err_to_name(ret));
+        s_renderer_running = false;
+        return ret;
+    }
+
     /* Запускаем HTTP сервер DLNA */
-    esp_err_t ret = dlna_http_server_start();
+    ret = dlna_http_server_start();
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Не удалось запустить HTTP сервер: %s", esp_err_to_name(ret));
+        dlna_subscriptions_deinit();
         s_renderer_running = false;
         return ret;
     }
@@ -250,6 +265,7 @@ esp_err_t dlna_renderer_start(void)
     /* Запускаем задачу SSDP */
     if (xTaskCreate(ssdp_task, "ssdp_task", 8192, NULL, 5, &s_ssdp_task) != pdPASS) {
         dlna_http_server_stop();
+        dlna_subscriptions_deinit();
         s_renderer_running = false;
         return ESP_ERR_NO_MEM;
     }
@@ -275,6 +291,9 @@ esp_err_t dlna_renderer_stop(void)
         vTaskDelete(s_ssdp_task);
         s_ssdp_task = NULL;
     }
+
+    /* Освобождаем систему подписок */
+    dlna_subscriptions_deinit();
 
     s_renderer_running = false;
     ESP_LOGI(TAG, "DLNA MediaRenderer остановлен");
@@ -317,6 +336,15 @@ esp_err_t dlna_renderer_set_track(const char *url, const char *title)
         s_current_title[sizeof(s_current_title) - 1] = '\0';
     }
     ESP_LOGI(TAG, "Set track: %s (%s)", s_current_url, s_current_title);
+
+    if (s_audio_pipeline != NULL) {
+        esp_err_t ret = audio_pipeline_set_track(s_audio_pipeline, url);
+        if (ret != ESP_OK) {
+            ESP_LOGE(TAG, "audio_pipeline_set_track failed: %s", esp_err_to_name(ret));
+            return ret;
+        }
+    }
+    dlna_renderer_notify_lastchange_avtransport();
     return ESP_OK;
 }
 
@@ -324,6 +352,16 @@ esp_err_t dlna_renderer_play(void)
 {
     s_playback_state = 1;
     ESP_LOGI(TAG, "Play");
+
+    if (s_audio_pipeline != NULL) {
+        esp_err_t ret = audio_pipeline_play(s_audio_pipeline);
+        if (ret != ESP_OK) {
+            ESP_LOGE(TAG, "audio_pipeline_play failed: %s", esp_err_to_name(ret));
+            s_playback_state = 0;
+            return ret;
+        }
+    }
+    dlna_renderer_notify_lastchange_avtransport();
     return ESP_OK;
 }
 
@@ -331,6 +369,42 @@ esp_err_t dlna_renderer_pause(void)
 {
     s_playback_state = 2;
     ESP_LOGI(TAG, "Pause");
+
+    if (s_audio_pipeline != NULL) {
+        esp_err_t ret = audio_pipeline_pause(s_audio_pipeline);
+        if (ret != ESP_OK) {
+            ESP_LOGE(TAG, "audio_pipeline_pause failed: %s", esp_err_to_name(ret));
+            s_playback_state = 1;
+            return ret;
+        }
+    }
+    dlna_renderer_notify_lastchange_avtransport();
+    return ESP_OK;
+}
+
+esp_err_t dlna_renderer_stop_playback(void)
+{
+    s_playback_state = 0;
+    ESP_LOGI(TAG, "Stop playback");
+
+    if (s_audio_pipeline != NULL) {
+        esp_err_t ret = audio_pipeline_stop(s_audio_pipeline);
+        if (ret != ESP_OK) {
+            ESP_LOGE(TAG, "audio_pipeline_stop failed: %s", esp_err_to_name(ret));
+            return ret;
+        }
+    }
+    dlna_renderer_notify_lastchange_avtransport();
+    return ESP_OK;
+}
+
+esp_err_t dlna_renderer_seek(const char *unit, const char *target)
+{
+    if (unit == NULL || target == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    ESP_LOGI(TAG, "Seek: unit=%s, target=%s", unit, target);
+    /* audio_pipeline не поддерживает seek — фиксируем запрос, но не перематываем поток */
     return ESP_OK;
 }
 
@@ -341,6 +415,55 @@ esp_err_t dlna_renderer_set_volume(int volume)
     }
     s_volume = volume;
     ESP_LOGI(TAG, "Set volume: %d", s_volume);
+
+    if (s_audio_pipeline != NULL) {
+        esp_err_t ret = audio_pipeline_set_volume(s_audio_pipeline, volume);
+        if (ret != ESP_OK) {
+            ESP_LOGE(TAG, "audio_pipeline_set_volume failed: %s", esp_err_to_name(ret));
+            return ret;
+        }
+    }
+    dlna_renderer_notify_lastchange_renderingcontrol();
+    return ESP_OK;
+}
+
+esp_err_t dlna_renderer_set_mute(bool mute)
+{
+    s_mute = mute;
+    ESP_LOGI(TAG, "Set mute: %s", mute ? "true" : "false");
+
+    if (s_audio_pipeline != NULL) {
+        if (mute) {
+            /* Запомнить текущую громкость и установить 0 */
+            int current_vol;
+            esp_err_t ret = audio_pipeline_get_volume(s_audio_pipeline, &current_vol);
+            if (ret == ESP_OK) {
+                s_volume_before_mute = current_vol;
+            }
+            ret = audio_pipeline_set_volume(s_audio_pipeline, 0);
+            if (ret != ESP_OK) {
+                ESP_LOGE(TAG, "audio_pipeline_set_volume(0) failed: %s", esp_err_to_name(ret));
+                return ret;
+            }
+        } else {
+            /* Восстановить громкость до mute */
+            esp_err_t ret = audio_pipeline_set_volume(s_audio_pipeline, s_volume_before_mute);
+            if (ret != ESP_OK) {
+                ESP_LOGE(TAG, "audio_pipeline_set_volume(restore) failed: %s", esp_err_to_name(ret));
+                return ret;
+            }
+        }
+    }
+    dlna_renderer_notify_lastchange_renderingcontrol();
+    return ESP_OK;
+}
+
+esp_err_t dlna_renderer_get_mute(bool *mute)
+{
+    if (mute == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *mute = s_mute;
     return ESP_OK;
 }
 
@@ -349,6 +472,16 @@ esp_err_t dlna_renderer_get_volume(int *volume)
     if (volume == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
+
+    if (s_audio_pipeline != NULL) {
+        esp_err_t ret = audio_pipeline_get_volume(s_audio_pipeline, volume);
+        if (ret == ESP_OK) {
+            s_volume = *volume;
+            return ESP_OK;
+        }
+        ESP_LOGW(TAG, "audio_pipeline_get_volume failed, using cached: %s", esp_err_to_name(ret));
+    }
+
     *volume = s_volume;
     return ESP_OK;
 }
@@ -358,6 +491,41 @@ esp_err_t dlna_renderer_get_state(int *state)
     if (state == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
+
+    if (s_audio_pipeline != NULL) {
+        audio_state_t audio_state;
+        esp_err_t ret = audio_pipeline_get_state(s_audio_pipeline, &audio_state);
+        if (ret == ESP_OK) {
+            switch (audio_state) {
+                case AUDIO_STATE_PLAYING:
+                    s_playback_state = 1;
+                    break;
+                case AUDIO_STATE_PAUSED:
+                    s_playback_state = 2;
+                    break;
+                case AUDIO_STATE_STOPPED:
+                case AUDIO_STATE_IDLE:
+                case AUDIO_STATE_BUFFERING:
+                case AUDIO_STATE_ERROR:
+                default:
+                    s_playback_state = 0;
+                    break;
+            }
+        } else {
+            ESP_LOGW(TAG, "audio_pipeline_get_state failed, using cached: %s", esp_err_to_name(ret));
+        }
+    }
+
     *state = s_playback_state;
+    return ESP_OK;
+}
+
+esp_err_t dlna_renderer_set_pipeline(void *pipeline)
+{
+    if (pipeline == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    s_audio_pipeline = pipeline;
+    ESP_LOGI(TAG, "Audio pipeline handle set");
     return ESP_OK;
 }

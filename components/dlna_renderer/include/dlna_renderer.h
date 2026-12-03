@@ -83,7 +83,16 @@ esp_err_t dlna_renderer_pause(void);
  *
  * @return ESP_OK на успех, иначе код ошибки
  */
-esp_err_t dlna_renderer_stop(void);
+esp_err_t dlna_renderer_stop_playback(void);
+
+/**
+ * @brief Перемотать на позицию (из DLNA Control Point)
+ *
+ * @param unit Единица измерения (ABS_TIME, REL_TIME, и т.д.)
+ * @param target Целевая позиция (строка)
+ * @return ESP_OK на успех, иначе код ошибки
+ */
+esp_err_t dlna_renderer_seek(const char *unit, const char *target);
 
 /**
  * @brief Установить громкость (из DLNA Control Point)
@@ -92,6 +101,22 @@ esp_err_t dlna_renderer_stop(void);
  * @return ESP_OK на успех, иначе код ошибки
  */
 esp_err_t dlna_renderer_set_volume(int volume);
+
+/**
+ * @brief Установить режим тишины (из DLNA Control Point)
+ *
+ * @param mute true — тишина, false — звук
+ * @return ESP_OK на успех, иначе код ошибки
+ */
+esp_err_t dlna_renderer_set_mute(bool mute);
+
+/**
+ * @brief Получить режим тишины
+ *
+ * @param mute Указатель для возврата значения
+ * @return ESP_OK на успех, иначе код ошибки
+ */
+esp_err_t dlna_renderer_get_mute(bool *mute);
 
 /**
  * @brief Получить текущую громкость
@@ -108,6 +133,42 @@ esp_err_t dlna_renderer_get_volume(int *volume);
  * @return ESP_OK на успех, иначе код ошибки
  */
 esp_err_t dlna_renderer_get_state(int *state);
+
+/**
+ * @brief Установить дескриптор аудиопайплайна для управления воспроизведением
+ *
+ * @param pipeline Дескриптор аудиопайплайна, возвращённый audio_pipeline_create()
+ * @return ESP_OK на успех, иначе код ошибки
+ */
+esp_err_t dlna_renderer_set_pipeline(void *pipeline);
+
+/**
+ * @brief Уведомить подписчиков GENA об изменении состояния AVTransport
+ *
+ * Вызывается при изменении воспроизведения (play/pause/stop/set_track).
+ *
+ * @return ESP_OK на успех, иначе код ошибки
+ */
+esp_err_t dlna_renderer_notify_lastchange_avtransport(void);
+
+/**
+ * @brief Уведомить подписчиков GENA об изменении состояния RenderingControl
+ *
+ * Вызывается при изменении громкости или mute.
+ *
+ * @return ESP_OK на успех, иначе код ошибки
+ */
+esp_err_t dlna_renderer_notify_lastchange_renderingcontrol(void);
+
+/**
+ * @brief Инициализировать систему GENA подписок (внутренняя)
+ */
+esp_err_t dlna_subscriptions_init(void);
+
+/**
+ * @brief Освободить систему GENA подписок (внутренняя)
+ */
+void dlna_subscriptions_deinit(void);
 
 #ifdef __cplusplus
 }

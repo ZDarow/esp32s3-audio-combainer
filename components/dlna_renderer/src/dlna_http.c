@@ -14,11 +14,14 @@
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 #include "esp_http_server.h"
+#include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 
 #include "dlna_renderer.h"
+#include "audio_pipeline.h"
 
 static const char *TAG = "dlna_http";
 
@@ -26,11 +29,321 @@ static const char *TAG = "dlna_http";
 static httpd_handle_t s_httpd = NULL;
 
 /* Состояние рендерера (для SOAP ответов) */
-static int s_playback_state = 0;      /* 0=stopped, 1=playing, 2=paused */
-static int s_volume = 80;             /* Громкость 0..100 */
-static bool s_mute = false;           /* Режим тишины */
 static char s_current_url[256] = {0}; /* Текущий URL трека */
 static char s_current_title[128] = {0}; /* Текущее название трека */
+
+/* Дескриптор аудиопайплайна (из dlna_ssdp.c) */
+extern void *s_audio_pipeline;
+
+/* ============================================================================
+ * GENA подписки (LastChange уведомления)
+ * ============================================================================ */
+
+#define DLNA_MAX_SUBSCRIPTIONS  4
+#define DLNA_SUBSCRIBE_TIMEOUT  1800  /* 30 минут по умолчанию */
+#define DLNA_SID_PREFIX         "uuid:ESP32S3-AudioRenderer-"
+
+typedef struct {
+    bool used;
+    char sid[64];
+    char service_type[96];     /* AVTransport или RenderingControl */
+    char callback_url[256];    /* URL для отправки NOTIFY */
+    int timeout_seconds;       /* Время жизни подписки */
+    int64_t last_event_time;   /* Время последнего события (для rate limiting) */
+} dlna_subscription_t;
+
+static dlna_subscription_t s_subscriptions[DLNA_MAX_SUBSCRIPTIONS];
+static SemaphoreHandle_t s_subs_mutex = NULL;
+
+/* Генерировать уникальный SID для подписки */
+static void dlna_generate_sid(char *out, size_t out_size, int index)
+{
+    snprintf(out, out_size, "%s-%08x", DLNA_SID_PREFIX, index);
+}
+
+/* Найти свободный слот для подписки */
+static int dlna_find_free_subscription(void)
+{
+    for (int i = 0; i < DLNA_MAX_SUBSCRIPTIONS; i++) {
+        if (!s_subscriptions[i].used) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* Найти подписку по SID */
+static int dlna_find_subscription_by_sid(const char *sid)
+{
+    for (int i = 0; i < DLNA_MAX_SUBSCRIPTIONS; i++) {
+        if (s_subscriptions[i].used && strcmp(s_subscriptions[i].sid, sid) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* Инициализировать систему подписок */
+esp_err_t dlna_subscriptions_init(void)
+{
+    if (s_subs_mutex == NULL) {
+        s_subs_mutex = xSemaphoreCreateMutex();
+        if (s_subs_mutex == NULL) {
+            return ESP_ERR_NO_MEM;
+        }
+    }
+    memset(s_subscriptions, 0, sizeof(s_subscriptions));
+    return ESP_OK;
+}
+
+/* Освободить систему подписок */
+void dlna_subscriptions_deinit(void)
+{
+    if (s_subs_mutex) {
+        vSemaphoreDelete(s_subs_mutex);
+        s_subs_mutex = NULL;
+    }
+    memset(s_subscriptions, 0, sizeof(s_subscriptions));
+}
+
+/* Добавить новую подписку */
+static esp_err_t dlna_subscription_add(const char *service_type, const char *callback_url, int timeout_seconds, char *out_sid, size_t out_sid_size)
+{
+    if (!service_type || !callback_url || !out_sid || out_sid_size == 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    if (xSemaphoreTake(s_subs_mutex, pdMS_TO_TICKS(100)) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
+    }
+
+    int idx = dlna_find_free_subscription();
+    if (idx < 0) {
+        xSemaphoreGive(s_subs_mutex);
+        return ESP_ERR_NO_MEM;
+    }
+
+    dlna_generate_sid(out_sid, out_sid_size, idx);
+
+    s_subscriptions[idx].used = true;
+    strncpy(s_subscriptions[idx].service_type, service_type, sizeof(s_subscriptions[idx].service_type) - 1);
+    s_subscriptions[idx].service_type[sizeof(s_subscriptions[idx].service_type) - 1] = '\0';
+    strncpy(s_subscriptions[idx].callback_url, callback_url, sizeof(s_subscriptions[idx].callback_url) - 1);
+    s_subscriptions[idx].callback_url[sizeof(s_subscriptions[idx].callback_url) - 1] = '\0';
+    s_subscriptions[idx].timeout_seconds = timeout_seconds > 0 ? timeout_seconds : DLNA_SUBSCRIBE_TIMEOUT;
+    s_subscriptions[idx].last_event_time = 0;
+
+    xSemaphoreGive(s_subs_mutex);
+    ESP_LOGI(TAG, "GENA подписка добавлена: sid=%s, service=%s, timeout=%d", out_sid, service_type, timeout_seconds);
+    return ESP_OK;
+}
+
+/* Удалить подписку по SID (UNSUBSCRIBE) */
+static esp_err_t dlna_subscription_remove(const char *sid)
+{
+    if (!sid) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    if (xSemaphoreTake(s_subs_mutex, pdMS_TO_TICKS(100)) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
+    }
+
+    int idx = dlna_find_subscription_by_sid(sid);
+    if (idx < 0) {
+        xSemaphoreGive(s_subs_mutex);
+        return ESP_ERR_NOT_FOUND;
+    }
+
+    memset(&s_subscriptions[idx], 0, sizeof(dlna_subscription_t));
+    xSemaphoreGive(s_subs_mutex);
+    ESP_LOGI(TAG, "GENA подписка удалена: sid=%s", sid);
+    return ESP_OK;
+}
+
+/* Получить список активных подписок для сервиса */
+static int dlna_get_active_subscriptions(const char *service_type, dlna_subscription_t **out_subs)
+{
+    if (!service_type || !out_subs) {
+        return 0;
+    }
+
+    if (xSemaphoreTake(s_subs_mutex, pdMS_TO_TICKS(100)) != pdTRUE) {
+        return 0;
+    }
+
+    int count = 0;
+    for (int i = 0; i < DLNA_MAX_SUBSCRIPTIONS; i++) {
+        if (s_subscriptions[i].used && strcmp(s_subscriptions[i].service_type, service_type) == 0) {
+            count++;
+        }
+    }
+
+    if (count > 0) {
+        *out_subs = s_subscriptions;
+    }
+
+    xSemaphoreGive(s_subs_mutex);
+    return count;
+}
+
+/* Отправить NOTIFY событие одному подписчику */
+static esp_err_t dlna_send_notify(const char *callback_url, const char *nt, const char *nts, const char *sid, const char *lastchange_xml)
+{
+    if (!callback_url || !nt || !nts || !sid) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    esp_http_client_config_t config = {
+        .url = callback_url,
+        .method = HTTP_METHOD_NOTIFY,
+        .timeout_ms = 5000,
+    };
+
+    esp_http_client_handle_t client = esp_http_client_init(&config);
+    if (!client) {
+        return ESP_ERR_NO_MEM;
+    }
+
+    esp_http_client_set_header(client, "HOST", "239.255.255.250:1900");
+    esp_http_client_set_header(client, "NT", nt);
+    esp_http_client_set_header(client, "NTS", nts);
+    esp_http_client_set_header(client, "SID", sid);
+    esp_http_client_set_header(client, "SEQ", "0");
+    esp_http_client_set_header(client, "CONTENT-TYPE", "text/xml; charset=\"utf-8\"");
+
+    if (lastchange_xml) {
+        char content_len[16];
+        snprintf(content_len, sizeof(content_len), "%d", (int)strlen(lastchange_xml));
+        esp_http_client_set_header(client, "CONTENT-LENGTH", content_len);
+        esp_err_t ret = esp_http_client_set_post_field(client, lastchange_xml, strlen(lastchange_xml));
+        if (ret != ESP_OK) {
+            esp_http_client_cleanup(client);
+            return ret;
+        }
+    } else {
+        esp_http_client_set_header(client, "CONTENT-LENGTH", "0");
+    }
+
+    esp_err_t ret = esp_http_client_perform(client);
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "NOTIFY送信 не удалось: %s", esp_err_to_name(ret));
+    } else {
+        int status = esp_http_client_get_status_code(client);
+        ESP_LOGD(TAG, "NOTIFY отправлен, статус=%d", status);
+    }
+
+    esp_http_client_cleanup(client);
+    return ret;
+}
+
+/* Построить LastChange XML для AVTransport */
+static size_t dlna_build_lastchange_avtransport(char *out, size_t out_size)
+{
+    int state;
+    dlna_renderer_get_state(&state);
+    const char *transport_state = "STOPPED";
+    const char *transport_status = "OK";
+    if (state == 1) transport_state = "PLAYING";
+    else if (state == 2) transport_state = "PAUSED_PLAYBACK";
+
+    int volume;
+    dlna_renderer_get_volume(&volume);
+
+    bool mute;
+    dlna_renderer_get_mute(&mute);
+
+    return snprintf(out, out_size,
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+        "<LastChange xmlns=\"urn:schemas-upnp-org:av:avtransport\">\n"
+        "<Event xmlns=\"urn:schemas-upnp-org:av:avtransport\">\n"
+        "<InstanceID val=\"0\">\n"
+        "<TransportState val=\"%s\"/>\n"
+        "<TransportStatus val=\"%s\"/>\n"
+        "<CurrentURI val=\"%s\"/>\n"
+        "<CurrentURIMetaData val=\"&lt;DIDL-Lite&gt;&lt;dc:title>%s&lt;/dc:title&gt;&lt;/DIDL-Lite&gt;\"/>\n"
+        "</InstanceID>\n"
+        "</Event>\n"
+        "</LastChange>\n",
+        transport_state, transport_status,
+        s_current_url[0] ? s_current_url : "",
+        s_current_title[0] ? s_current_title : "");
+}
+
+/* Построить LastChange XML для RenderingControl */
+static size_t dlna_build_lastchange_renderingcontrol(char *out, size_t out_size)
+{
+    int volume;
+    dlna_renderer_get_volume(&volume);
+
+    bool mute;
+    dlna_renderer_get_mute(&mute);
+
+    return snprintf(out, out_size,
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+        "<LastChange xmlns=\"urn:schemas-upnp-org:av:renderingcontrol\">\n"
+        "<Event xmlns=\"urn:schemas-upnp-org:av:renderingcontrol\">\n"
+        "<InstanceID val=\"0\">\n"
+        "<Volume val=\"%d\"/>\n"
+        "<Mute val=\"%d\"/>\n"
+        "</InstanceID>\n"
+        "</Event>\n"
+        "</LastChange>\n",
+        volume, mute ? 1 : 0);
+}
+
+/* Отправить LastChange уведомление всем подписчикам сервиса */
+static esp_err_t dlna_notify_lastchange(const char *service_type, const char *lastchange_xml)
+{
+    dlna_subscription_t *subs = NULL;
+    int count = dlna_get_active_subscriptions(service_type, &subs);
+    if (count == 0) {
+        return ESP_OK;
+    }
+
+    int64_t now = esp_log_timestamp();
+    int sent = 0;
+
+    for (int i = 0; i < DLNA_MAX_SUBSCRIPTIONS; i++) {
+        if (!subs[i].used || strcmp(subs[i].service_type, service_type) != 0) {
+            continue;
+        }
+
+        /* Rate limiting: не чаще 5 событий в секунду на подписчика */
+        if (subs[i].last_event_time > 0 && (now - subs[i].last_event_time) < 200) {
+            continue;
+        }
+
+        esp_err_t ret = dlna_send_notify(
+            subs[i].callback_url,
+            "urn:schemas-upnp-org:service:%s:1",  /* NT */
+            "propchange",                            /* NTS */
+            subs[i].sid,
+            lastchange_xml);
+        if (ret == ESP_OK) {
+            subs[i].last_event_time = now;
+            sent++;
+        }
+    }
+
+    ESP_LOGI(TAG, "LastChange уведомление отправлено: %d/%d подписчиков (service=%s)", sent, count, service_type);
+    return ESP_OK;
+}
+
+/* Публичная функция: уведомить об изменении состояния (вызывается из dlna_ssdp.c) */
+esp_err_t dlna_renderer_notify_lastchange_avtransport(void)
+{
+    char xml[512];
+    dlna_build_lastchange_avtransport(xml, sizeof(xml));
+    return dlna_notify_lastchange("AVTransport", xml);
+}
+
+esp_err_t dlna_renderer_notify_lastchange_renderingcontrol(void)
+{
+    char xml[512];
+    dlna_build_lastchange_renderingcontrol(xml, sizeof(xml));
+    return dlna_notify_lastchange("RenderingControl", xml);
+}
 
 /* ============================================================================
  * HTTP ответы — шаблоны XML
@@ -638,7 +951,28 @@ static esp_err_t soap_control_handler(httpd_req_t *req)
     } else if (strstr(buf, "<Pause>")) {
         result = dlna_renderer_pause();
     } else if (strstr(buf, "<Stop>")) {
-        result = dlna_renderer_stop();
+        result = dlna_renderer_stop_playback();
+    } else if (strstr(buf, "<Seek>")) {
+        char *unit_start = strstr(buf, "<Unit>");
+        char *target_start = strstr(buf, "<Target>");
+        if (unit_start && target_start) {
+            unit_start += strlen("<Unit>");
+            char *unit_end = strstr(unit_start, "</Unit>");
+            target_start += strlen("<Target>");
+            char *target_end = strstr(target_start, "</Target>");
+            if (unit_end && target_end) {
+                size_t unit_len = unit_end - unit_start;
+                size_t target_len = target_end - target_start;
+                if (unit_len > 0 && unit_len < 32 && target_len > 0 && target_len < 64) {
+                    char unit[32] = {0};
+                    char target[64] = {0};
+                    memcpy(unit, unit_start, unit_len);
+                    memcpy(target, target_start, target_len);
+                    result = dlna_renderer_seek(unit, target);
+                }
+            }
+        }
+        if (result != ESP_OK) result = ESP_OK;
     } else if (strstr(buf, "SetVolume")) {
         char *vol_start = strstr(buf, "<DesiredVolume>");
         if (vol_start) {
@@ -656,7 +990,8 @@ static esp_err_t soap_control_handler(httpd_req_t *req)
             mute_start += strlen("<DesiredMute>");
             char *mute_end = strstr(mute_start, "</DesiredMute>");
             if (mute_end) {
-                s_mute = (atoi(mute_start) != 0);
+                bool mute = (atoi(mute_start) != 0);
+                dlna_renderer_set_mute(mute);
             }
         }
         result = ESP_OK;
@@ -679,6 +1014,8 @@ static esp_err_t soap_control_handler(httpd_req_t *req)
         httpd_resp_send(req, response, len);
         return ESP_OK;
     } else if (strstr(buf, "GetMute")) {
+        bool mute;
+        dlna_renderer_get_mute(&mute);
         char response[512];
         int len = snprintf(response, sizeof(response),
             "<?xml version=\"1.0\"?>\n"
@@ -689,7 +1026,7 @@ static esp_err_t soap_control_handler(httpd_req_t *req)
             "<CurrentMute>%d</CurrentMute>\n"
             "</u:GetMuteResponse>\n"
             "</s:Body>\n"
-            "</s:Envelope>\n", s_mute ? 1 : 0);
+            "</s:Envelope>\n", mute ? 1 : 0);
         httpd_resp_set_type(req, "text/xml");
         httpd_resp_send(req, response, len);
         return ESP_OK;
@@ -716,6 +1053,16 @@ static esp_err_t soap_control_handler(httpd_req_t *req)
         httpd_resp_send(req, response, len);
         return ESP_OK;
     } else if (strstr(buf, "GetPositionInfo")) {
+        uint32_t position_ms = 0;
+        if (s_audio_pipeline != NULL) {
+            audio_pipeline_get_position(s_audio_pipeline, &position_ms);
+        }
+        /* Конвертируем мс в формат HH:MM:SS */
+        int hh = position_ms / 3600000;
+        int mm = (position_ms % 3600000) / 60000;
+        int ss = (position_ms % 60000) / 1000;
+        char time_str[16];
+        snprintf(time_str, sizeof(time_str), "%d:%02d:%02d", hh, mm, ss);
         char response[1024];
         int len = snprintf(response, sizeof(response),
             "<?xml version=\"1.0\"?>\n"
@@ -725,15 +1072,15 @@ static esp_err_t soap_control_handler(httpd_req_t *req)
             "<u:GetPositionInfoResponse xmlns:u=\"urn:schemas-upnp-org:service:AVTransport:1\">\n"
             "<Track>1</Track>\n"
             "<TrackDuration>0:00:00</TrackDuration>\n"
-            "<TrackMetaData>&lt;DIDL-Lite&gt;&lt;/DIDL-Lite&gt;</TrackMetaData>\n"
+            "<TrackMetaData>&lt;DIDL-Lite&gt;&lt;dc:title>%s&lt;/dc:title&gt;&lt;/DIDL-Lite&gt;</TrackMetaData>\n"
             "<TrackURI>%s</TrackURI>\n"
-            "<RelTime>0:00:00</RelTime>\n"
-            "<AbsTime>0:00:00</AbsTime>\n"
+            "<RelTime>%s</RelTime>\n"
+            "<AbsTime>%s</AbsTime>\n"
             "<RelCount>0</RelCount>\n"
             "<AbsCount>0</AbsCount>\n"
             "</u:GetPositionInfoResponse>\n"
             "</s:Body>\n"
-            "</s:Envelope>\n", s_current_url[0] ? s_current_url : "");
+            "</s:Envelope>\n", s_current_title[0] ? s_current_title : "Unknown", s_current_url[0] ? s_current_url : "", time_str, time_str);
         httpd_resp_set_type(req, "text/xml");
         httpd_resp_send(req, response, len);
         return ESP_OK;
@@ -787,12 +1134,111 @@ static esp_err_t soap_control_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
-/* Обработчик GENA подписки */
+/* Обработчик GENA подписки (SUBSCRIBE / UNSUBSCRIBE) */
 static esp_err_t event_subscribe_handler(httpd_req_t *req)
 {
+    char buf[512];
+    int ret = httpd_req_recv(req, buf, sizeof(buf) - 1);
+    if (ret <= 0) {
+        if (ret == HTTPD_SOCK_ERR_TIMEOUT) {
+            httpd_resp_send_408(req);
+        }
+        return ESP_FAIL;
+    }
+    buf[ret] = '\0';
+
+    ESP_LOGD(TAG, "GENA запрос: %s", buf);
+
+    /* Инициализируем систему подписок при первом запросе */
+    if (s_subs_mutex == NULL) {
+        dlna_subscriptions_init();
+    }
+
+    /* Определяем сервис из URL */
+    const char *service_type = NULL;
+    if (strstr(req->uri, "avtransport")) {
+        service_type = "AVTransport";
+    } else if (strstr(req->uri, "renderingcontrol")) {
+        service_type = "RenderingControl";
+    } else if (strstr(req->uri, "connectionmanager")) {
+        service_type = "ConnectionManager";
+    }
+
+    /* Проверяем метод: UNSUBSCRIBE */
+    bool is_unsubscribe = strstr(buf, "UNSUBSCRIBE") != NULL;
+
+    if (is_unsubscribe) {
+        /* Удаляем подписку по SID */
+        char *sid_start = strstr(buf, "SID: ");
+        if (sid_start) {
+            sid_start += strlen("SID: ");
+            char *sid_end = strstr(sid_start, "\r\n");
+            if (sid_end) {
+                size_t sid_len = sid_end - sid_start;
+                if (sid_len > 0 && sid_len < 63) {
+                    char sid[64];
+                    memcpy(sid, sid_start, sid_len);
+                    sid[sid_len] = '\0';
+                    dlna_subscription_remove(sid);
+                }
+            }
+        }
+        httpd_resp_set_status(req, "200 OK");
+        httpd_resp_set_type(req, "text/xml");
+        httpd_resp_set_hdr(req, "CONTENT-LENGTH", "0");
+        httpd_resp_send(req, NULL, 0);
+        return ESP_OK;
+    }
+
+    /* SUBSCRIBE - парсим CALLBACK и TIMEOUT заголовки */
+    char callback_url[256] = {0};
+    char *cb_start = strstr(buf, "CALLBACK: <");
+    if (cb_start) {
+        cb_start += strlen("CALLBACK: <");
+        char *cb_end = strstr(cb_start, ">");
+        if (cb_end) {
+            size_t cb_len = cb_end - cb_start;
+            if (cb_len > 0 && cb_len < sizeof(callback_url) - 1) {
+                memcpy(callback_url, cb_start, cb_len);
+                callback_url[cb_len] = '\0';
+            }
+        }
+    }
+
+    int timeout_seconds = DLNA_SUBSCRIBE_TIMEOUT;
+    char *timeout_start = strstr(buf, "TIMEOUT: Second-");
+    if (timeout_start) {
+        timeout_start += strlen("TIMEOUT: Second-");
+        timeout_seconds = atoi(timeout_start);
+    }
+
+    if (callback_url[0] == '\0' || !service_type) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "text/xml");
+        httpd_resp_send(req, NULL, 0);
+        return ESP_FAIL;
+    }
+
+    char sid[64];
+    esp_err_t add_ret = dlna_subscription_add(service_type, callback_url, timeout_seconds, sid, sizeof(sid));
+    if (add_ret != ESP_OK) {
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        httpd_resp_set_type(req, "text/xml");
+        httpd_resp_send(req, NULL, 0);
+        return ESP_FAIL;
+    }
+
+    /* Отправляем ответ 200 OK с SID и timeout */
+    httpd_resp_set_status(req, "200 OK");
     httpd_resp_set_type(req, "text/xml");
-    httpd_resp_set_hdr(req, "CONTENT-Length", "0");
+    httpd_resp_set_hdr(req, "SID", sid);
+    char timeout_hdr[32];
+    snprintf(timeout_hdr, sizeof(timeout_hdr), "Second-%d", timeout_seconds);
+    httpd_resp_set_hdr(req, "TIMEOUT", timeout_hdr);
+    httpd_resp_set_hdr(req, "CONTENT-LENGTH", "0");
     httpd_resp_send(req, NULL, 0);
+
+    ESP_LOGI(TAG, "GENA SUBSCRIBE принят: sid=%s, service=%s, callback=%s", sid, service_type, callback_url);
     return ESP_OK;
 }
 
