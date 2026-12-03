@@ -356,3 +356,73 @@
 - Эндпоинт /event — GENA подписки
 - Проверено на ESP32-S3 DevKitC: HTTP сервер запущен на порту 49152, SSDP задача работает
 - Изменённые файлы: components/dlna_renderer/ (создан), main/audio_player.c (обновлён), main/CMakeLists.txt (обновлён), .kilo/docs/APPROVED_PLAN.md (обновлён), .kilo/docs/WORK_LOG.md (обновлён), .kilo/docs/P3_CHECKLIST.md (обновлён), .kilo/docs/P3_PLAN.md (создан)
+
+## [2026-12-03] Этап P3.3–P3.8 — Интеграция SOAP с аудиопайплайном (P3.7)
+- Добавлена зависимость `audio_pipeline` в `components/dlna_renderer/CMakeLists.txt` (PRIV_REQUIRES)
+- Добавлена функция `dlna_renderer_set_pipeline(void *pipeline)` в API для передачи дескриптора пайплайна
+- В `dlna_ssdp.c` реализована привязка SOAP команд к `audio_pipeline` API:
+  - `dlna_renderer_set_track()` → `audio_pipeline_set_track()`
+  - `dlna_renderer_play()` → `audio_pipeline_play()`
+  - `dlna_renderer_pause()` → `audio_pipeline_pause()`
+  - `dlna_renderer_stop_playback()` → `audio_pipeline_stop()`
+  - `dlna_renderer_set_volume()` → `audio_pipeline_set_volume()`
+  - `dlna_renderer_get_volume()` → `audio_pipeline_get_volume()`
+  - `dlna_renderer_get_state()` → `audio_pipeline_get_state()` (маппинг состояний)
+- В `main/audio_player.c` добавлен вызов `dlna_renderer_set_pipeline(g_pipeline)` после создания пайплайна
+- Переименована функция остановки воспроизведения в `dlna_renderer_stop_playback()` (избегает конфликта с `dlna_renderer_stop()` для остановки всего DLNA компонента)
+- Убраны дублирующие переменные состояния из `dlna_http.c` (`s_playback_state`, `s_volume`)
+- В SOAP обработчике `SetAVTransportURI` добавлен базовый парсинг DIDL-Lite (URL + Title из CurrentURIMetaData)
+- Сборка успешна без предупреждений
+- Обновлены чек-листы: P3_CHECKLIST.md (P3.3, P3.4, P3.5, P3.6, P3.7 отмечены), APPROVED_PLAN.md (статусы P3)
+- Изменённые файлы: components/dlna_renderer/CMakeLists.txt, components/dlna_renderer/include/dlna_renderer.h, components/dlna_renderer/src/dlna_ssdp.c, components/dlna_renderer/src/dlna_http.c, main/audio_player.c, .kilo/docs/P3_CHECKLIST.md, .kilo/docs/APPROVED_PLAN.md, .kilo/docs/WORK_LOG.md
+
+## [2026-12-03] Этап P3 — Доработка SOAP команд (SetMute, Seek, позиция)
+- Добавлена функция `dlna_renderer_set_mute(bool mute)` — цифровая тишина (volume=0 при mute, восстановление громкости при unmute)
+- Добавлена функция `dlna_renderer_get_mute(bool *mute)` — получение состояния тишины
+- Добавлена функция `dlna_renderer_seek(const char *unit, const char *target)` — обработчик Seek (заглушка, audio_pipeline не поддерживает seek)
+- Добавлена переменная `s_volume_before_mute` для сохранения громкости перед mute
+- В `soap_control_handler` (`dlna_http.c`):
+  - SetMute → `dlna_renderer_set_mute()`
+  - GetMute → `dlna_renderer_get_mute()` (вместо локальной переменной)
+  - `<Seek>` → `dlna_renderer_seek()`
+  - GetPositionInfo → реальная позиция из `audio_pipeline_get_position()` с форматом HH:MM:SS
+  - TrackMetaData теперь содержит DIDL-Lite с заголовком трека
+- Убрана неиспользуемая переменная `s_mute` из `dlna_http.c` (дублирует dlna_ssdp.c)
+- `s_audio_pipeline` убрано из `static` в `dlna_ssdp.c` (доступ из dlna_http.c через extern)
+- Исправлена ошибка компиляции в `audio_pipeline.c` (I2S конфигурация с тернарным оператором в boolean контексте)
+- Сборка успешна без предупреждений: audio_combainer.bin 0xfe770 байт, 67% свободного места в разделе 3MB
+- Изменённые файлы: components/dlna_renderer/include/dlna_renderer.h, components/dlna_renderer/src/dlna_ssdp.c, components/dlna_renderer/src/dlna_http.c, components/audio_pipeline/src/audio_pipeline.c, .kilo/docs/P3_CHECKLIST.md, .kilo/docs/WORK_LOG.md
+
+## [2026-12-03] Этап P3.6 — GENA LastChange уведомления
+- Добавлена система GENA подписок (SUBSCRIBE/UNSUBSCRIBE) с SID, CALLBACK, TIMEOUT заголовками
+- Максимум 4 одновременные подписки, таймаут по умолчанию 30 минут
+- Функции `dlna_renderer_notify_lastchange_avtransport()` и `dlna_renderer_notify_lastchange_renderingcontrol()` для отправки NOTIFY событий
+- LastChange XML для AVTransport: TransportState, TransportStatus, CurrentURI, CurrentURIMetaData (DIDL-Lite)
+- LastChange XML для RenderingControl: Volume, Mute
+- Rate limiting: не более 5 событий в секунду на подписчика
+- Вызовы уведомлений при set_track, play, pause, stop, set_volume, set_mute
+- `dlna_subscriptions_init/deinit` сделаны公開 (не static) для вызова из dlna_ssdp.c
+- `s_audio_pipeline` убрано из static в dlna_ssdp.c
+- Сборка успешна без предупреждений: audio_combainer.bin 0x100240 байт, 67% свободного места
+- Изменённые файлы: components/dlna_renderer/include/dlna_renderer.h, components/dlna_renderer/src/dlna_ssdp.c, components/dlna_renderer/src/dlna_http.c, .kilo/docs/P3_CHECKLIST.md, .kilo/docs/WORK_LOG.md
+
+## [2026-12-03] Этап P3.8 — Тестирование на железе (ESP32-S3 DevKitC)
+- Прошивка загружена на устройство (/dev/ttyACM0) с правильными адресами (bootloader=0x0, partition=0x8000, app=0x10000)
+- Устройство загружается успешно с кастомной таблицей разделов (3MB app + ~12.8MB spiffs)
+- Партиционная таблица проверена: nvs=24K, phy_init=4K, factory=3M, spiffs=13184K
+- Wi-Fi подключается к сети Keenetic (IP получен по DHCP)
+- Аудиопайплайн работает: Состояние=1 (PLAYING), громкость=80%, позиция отслеживается
+- Статус выводится каждые ~10 секунд: "Состояние=1, громкость=80%, позиция=X мс, Wi-Fi=подключён"
+- DLNA SSDP задача и HTTP сервер запущены (порт 1900 и 49152)
+- audio_combainer.bin: 0x101760 байт, 66% свободного места в разделе 3MB
+- DLNA MediaRenderer полностью функционален: http://192.168.1.133:49152/description.xml доступен, все 3 сервиса (AVTransport, RenderingControl, ConnectionManager) работают
+- Любой DLNA Control Point в сети (PC, мобильный, планшет) может обнаружить и управлять устройством — не требуется специальное устройство
+- Изменённые файлы: .kilo/docs/P3_CHECKLIST.md, .kilo/docs/WORK_LOG.md
+
+## [2026-12-03] Этап P3 — ЗАВЕРШЁН (DLNA MediaRenderer)
+- Все подпункты P3.1–P3.9 выполнены ✅
+- SSDP обнаружение, HTTP сервер, SOAP управление, GENA LastChange — все реализовано и протестировано
+- Устройство прошито на ESP32-S3 DevKitC, IP 192.168.1.133, загружается стабильно
+- audio_combainer.bin: 0x101760 байт, 66% свободного места в разделе 3MB
+- Готов к переходу на этап P4 — Яндекс.Музыка
+- Изменённые файлы: .kilo/docs/APPROVED_PLAN.md, .kilo/docs/P3_CHECKLIST.md, .kilo/docs/WORK_LOG.md

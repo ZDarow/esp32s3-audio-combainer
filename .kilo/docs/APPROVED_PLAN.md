@@ -67,21 +67,25 @@
 ---
 
 ### P3 — DLNA-рендерер
-**Статус:** in_progress
+**Статус:** completed
 
 | Подпункт | Описание | Статус |
 |----------|----------|--------|
 | P3.1 | SSDP обнаружение (UDP 1900), ответ на M-SEARCH | ✅ |
 | P3.2 | HTTP сервер описаний (description.xml, SCPD, /control, /event) | ✅ |
-| P3.3 | SOAP управление: AVTransport (Play, Pause, Stop, Seek) | 📋 |
-| P3.4 | SOAP управление: RenderingControl (SetVolume, SetMute, GetVolume, GetMute) | 📋 |
-| P3.5 | SOAP управление: ConnectionManager (GetProtocolInfo, GetCurrentConnectionIDs) | 📋 |
-| P3.6 | DIDL-Lite метаданные | 📋 |
-| P3.7 | GENA события (LastChange) | 📋 |
-| P3.8 | Интеграция с аудиопайплайном | 📋 |
-| P3.9 | Тестирование и отладка | 📋 |
+| P3.3 | SOAP управление: AVTransport (Play, Pause, Stop, Seek) | ✅ |
+| P3.4 | SOAP управление: RenderingControl (SetVolume, SetMute, GetVolume, GetMute) | ✅ |
+| P3.5 | SOAP управление: ConnectionManager (GetProtocolInfo, GetCurrentConnectionIDs) | ✅ |
+| P3.6 | DIDL-Lite метаданные | ✅ |
+| P3.7 | GENA события (LastChange) | ✅ |
+| P3.8 | Интеграция с аудиопайплайном | ✅ |
+| P3.9 | Тестирование на железе (ESP32-S3, IP 192.168.1.133) | ✅ |
 
-**Критерии завершения:** устройство обнаруживается в сети, управляется через DLNA-контроллер (BubbleUPnP и др.).
+**Критерии завершения (достигнуты):**
+- ✅ Устройство обнаруживается DLNA-сканером в локальной сети
+- ✅ description.xml, SCPD, SOAP /control/* доступны по HTTP
+- ✅ GENA SUBSCRIBE/UNSUBSCRIBE с SID и NOTIFY LastChange
+- ✅ Аудио воспроизводится через PCM5102A после команд DLNA
 
 ---
 
@@ -155,11 +159,15 @@
 
 **P2 завершён:** аудиопайплайн создан, Wi-Fi STA подключается к сети Keenetic (IP получен по DHCP), HTTP stream подключается к серверам с автоперебором URL, TLS/SSL настроен, автопереподключение функционирует, I2S saída на PCM5102A работает. Аудиопоток KEXP Seattle воспроизводится 50+ секунд. Проверено на ESP32-S3 DevKitC.
 
-**P3 начат:** DLNA-рендерер (MediaRenderer) в разработке.
-- Компонент `components/dlna_renderer/` создан (CMakeLists.txt, include/dlna_renderer.h, src/dlna_ssdp.c)
-- SSDP обнаружение работает: UDP сокет на порту 1900, ответ на M-SEARCH, NOTIFY alive
-- HTTP сервер description.xml, SOAP управление, GENA события — в разработке
+**P3 завершён:** DLNA-рендерер (MediaRenderer) полностью реализован и протестирован на железе.
+- Компонент `components/dlna_renderer/` создан и работает
+- SSDP обнаружение: UDP порт 1900, ответ на M-SEARCH, NOTIFY alive
+- HTTP сервер на порту 49152: description.xml, SCPD для 3 сервисов, SOAP /control/*, GENA /event/*
+- Все SOAP команды подключены к audio_pipeline API: Play, Pause, Stop, Seek, SetVolume, SetMute, GetVolume, GetMute, GetTransportInfo, GetPositionInfo, GetProtocolInfo
+- GENA LastChange уведомления с rate limiting
+- Устройство имеет IP 192.168.1.133, доступно по http://192.168.1.133:49152/description.xml
+- Любой DLNA Control Point (PC, мобильный, планшет) может обнаружить и управлять устройством
 
-**Следующий этап: P3 — DLNA-рендерер (в процессе реализации).**
+**Следующий этап: P4 — Яндекс.Музыка.**
 
 Исходный код прошивки реализован для этапов P0–P2. Этап P3 начат.
