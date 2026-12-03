@@ -15,11 +15,23 @@
 #include "freertos/task.h"
 #include "esp_log.h"
 #include "audio_pipeline.h"
+#include "audio_source_manager.h"
 #include "wifi_sta.h"
 #include "wifi_config.h"
 #include "dlna_renderer.h"
+#include "yandex_session.h"
+#include "yandex_catalog.h"
 
 static const char *TAG = "audio_player";
+
+/* Запустить некритический компонент. При ошибке только предупреждение в логе,
+   без прерывания загрузки — устройство продолжает работать без этой функции. */
+static void start_optional(const char *what, esp_err_t result)
+{
+    if (result != ESP_OK) {
+        ESP_LOGW(TAG, "%s недоступен: %s", what, esp_err_to_name(result));
+    }
+}
 
 /* Тестовые URL аудиопотоков (публичные потоки для проверки, из Radio Browser / 72FM) */
 static const char *TEST_STREAM_URLS[] = {
@@ -38,6 +50,73 @@ static size_t g_current_stream_index = 0;
 
 /* Дескриптор пайплайна */
 static void *g_pipeline = NULL;
+
+/* Менеджер активного аудиоисточника */
+static audio_source_manager_t g_source_manager;
+
+/* ============================================================================
+ * Интеграция Яндекс.Музыки с аудиопайплайном и менеджером источников
+ * ============================================================================ */
+
+/* Начать воспроизведение станции Яндекс.Музыки через аудиопайплайн.
+   Переключает активный источник на YANDEX через менеджер источников. */
+static esp_err_t yandex_play_station(const char *stream_url)
+{
+    if (stream_url == NULL || g_pipeline == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    /* Переключаем источник на Яндекс.Музыку */
+    audio_source_result_t src_ret = audio_source_manager_start(&g_source_manager,
+                                                               AUDIO_SOURCE_YANDEX);
+    if (src_ret == AUDIO_SOURCE_BUSY) {
+        /* Otro источник активен — останавливаем его */
+        audio_source_t active = audio_source_manager_active(&g_source_manager);
+        audio_source_manager_stop(&g_source_manager, active);
+        src_ret = audio_source_manager_start(&g_source_manager, AUDIO_SOURCE_YANDEX);
+    }
+    if (src_ret != AUDIO_SOURCE_OK) {
+        ESP_LOGE(TAG, "Не удалось переключить источник на Яндекс.Музыку");
+        return ESP_FAIL;
+    }
+
+    /* Устанавливаем трек и начинаем воспроизведение */
+    esp_err_t ret = audio_pipeline_set_track(g_pipeline, stream_url);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Не удалось установить трек Яндекс.Музыки: %s", esp_err_to_name(ret));
+        audio_source_manager_stop(&g_source_manager, AUDIO_SOURCE_YANDEX);
+        return ret;
+    }
+
+    ret = audio_pipeline_play(g_pipeline);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Не удалось начать воспроизведение Яндекс.Музыки: %s",
+                 esp_err_to_name(ret));
+        audio_source_manager_stop(&g_source_manager, AUDIO_SOURCE_YANDEX);
+        return ret;
+    }
+
+    ESP_LOGI(TAG, "Яндекс.Музыка играет: %s", stream_url);
+    return ESP_OK;
+}
+
+/* Остановить воспроизведение Яндекс.Музыки. */
+static esp_err_t yandex_stop_playback(void)
+{
+    if (g_pipeline == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    esp_err_t ret = audio_pipeline_stop(g_pipeline);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Не удалось остановить Яндекс.Музыку: %s", esp_err_to_name(ret));
+        return ret;
+    }
+
+    audio_source_manager_stop(&g_source_manager, AUDIO_SOURCE_YANDEX);
+    ESP_LOGI(TAG, "Яндекс.Музыка остановлена");
+    return ESP_OK;
+}
 
 /* Callback на события пайплайна */
 static void audio_event_handler(audio_event_t event, const void *data,
@@ -101,16 +180,15 @@ static esp_err_t wifi_connect_and_wait(void)
 
     ESP_LOGI(TAG, "Wi-Fi подключён, IP: " IPSTR, IP2STR(&ip));
 
-    /* Инициализировать DLNA MediaRenderer */
-    ret = dlna_renderer_init();
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Не удалось инициализировать DLNA рендерер: %s", esp_err_to_name(ret));
-    } else {
-        ret = dlna_renderer_start();
-        if (ret != ESP_OK) {
-            ESP_LOGE(TAG, "Не удалось запустить DLNA рендерер: %s", esp_err_to_name(ret));
-        } else {
+    /* Инициализировать DLNA MediaRenderer (некритичный компонент) */
+    esp_err_t dlna_ret = dlna_renderer_init();
+    start_optional("DLNA MediaRenderer init", dlna_ret);
+    if (dlna_ret == ESP_OK) {
+        dlna_ret = dlna_renderer_start();
+        if (dlna_ret == ESP_OK) {
             ESP_LOGI(TAG, "DLNA MediaRenderer запущен");
+        } else {
+            start_optional("DLNA MediaRenderer start", dlna_ret);
         }
     }
 
@@ -152,6 +230,14 @@ void app_main(void)
     ret = dlna_renderer_set_pipeline(g_pipeline);
     if (ret != ESP_OK) {
         ESP_LOGW(TAG, "Не удалось установить пайплайн в DLNA: %s", esp_err_to_name(ret));
+    }
+
+    /* Инициализировать менеджер аудиоисточников */
+    audio_source_manager_init(&g_source_manager);
+    /* Запуск первого потока считается активным источником INTERNET_RADIO */
+    ret = audio_source_manager_start(&g_source_manager, AUDIO_SOURCE_INTERNET_RADIO);
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "Не удалось пометить источник как активный: %s", esp_err_to_name(ret));
     }
 
     ESP_LOGI(TAG, "Аудиопайплайн создан, начинаем воспроизведение...");
