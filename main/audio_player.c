@@ -17,6 +17,7 @@
 #include "audio_pipeline.h"
 #include "wifi_sta.h"
 #include "wifi_config.h"
+#include "dlna_renderer.h"
 
 static const char *TAG = "audio_player";
 
@@ -99,6 +100,20 @@ static esp_err_t wifi_connect_and_wait(void)
     }
 
     ESP_LOGI(TAG, "Wi-Fi подключён, IP: " IPSTR, IP2STR(&ip));
+
+    /* Инициализировать DLNA MediaRenderer */
+    ret = dlna_renderer_init();
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Не удалось инициализировать DLNA рендерер: %s", esp_err_to_name(ret));
+    } else {
+        ret = dlna_renderer_start();
+        if (ret != ESP_OK) {
+            ESP_LOGE(TAG, "Не удалось запустить DLNA рендерер: %s", esp_err_to_name(ret));
+        } else {
+            ESP_LOGI(TAG, "DLNA MediaRenderer запущен");
+        }
+    }
+
     return ESP_OK;
 }
 

@@ -336,3 +336,14 @@
   * Приоритет 3: тихие пробуждения, глубокий сон (P6)
 - Совместимость с нашим проектом: высокая — та же аппаратная платформа, те же проблемы HTTP потоков
 - Изменённые файлы: .kilo/docs/AUDIT_JMHA_JRADIO.md (создан), .kilo/docs/WORK_LOG.md
+
+## [2026-12-03] Этап P3 — DLNA-рендерер (начато)
+- P3 статус: in_progress в APPROVED_PLAN.md
+- Создан компонент `components/dlna_renderer/`:
+  * `CMakeLists.txt` — регистрация компонента с зависимостями driver, esp_http_client, esp_netif, esp_wifi, lwip
+  * `include/dlna_renderer.h` — публичный API (init, start, stop, destroy, get_status)
+  * `src/dlna_ssdp.c` — SSDP обнаружение (UDP порт 1900, ответ на M-SEARCH, NOTIFY alive)
+- SSDP задача запущена и работает стабильно (стек 8192 байт, без переполнения)
+- Проверено на ESP32-S3 DevKitC: Wi-Fi подключён (192.168.1.133), DLNA MediaRenderer инициализирован и запущен
+- Следующие подэтапы: HTTP сервер description.xml, SOAP управление (AVTransport, RenderingControl, ConnectionManager), DIDL-Lite метаданные, GENA события, интеграция с audio_pipeline
+- Изменённые файлы: components/dlna_renderer/ (создан), main/audio_player.c (добавлен include и вызов dlna_renderer_init/start), main/CMakeLists.txt (добавлена зависимость dlna_renderer), .kilo/docs/APPROVED_PLAN.md, .kilo/docs/WORK_LOG.md, .kilo/docs/P3_CHECKLIST.md (P3.1 и P3.2 частично отмечены)
