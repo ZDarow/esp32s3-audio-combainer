@@ -31,6 +31,10 @@ bootloader/
 bootloader-prefix/
 partition_table/
 
+## Auditor
+.auditor/kilo/artifacts/
+.auditor/kilo/runs/
+
 ## PlatformIO
 .pio/
 .pioenvs/
