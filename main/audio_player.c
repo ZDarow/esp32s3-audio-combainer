@@ -21,6 +21,8 @@
 #include "dlna_renderer.h"
 #include "yandex_session.h"
 #include "yandex_catalog.h"
+#include "ota_update.h"
+#include "web_socket.h"
 
 static const char *TAG = "audio_player";
 
@@ -180,6 +182,19 @@ static esp_err_t wifi_connect_and_wait(void)
 
     ESP_LOGI(TAG, "Wi-Fi подключён, IP: " IPSTR, IP2STR(&ip));
 
+    /* Инициализировать OTA подсистему и подтвердить прошивку после загрузки */
+    ret = ota_update_init();
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "Не удалось инициализировать OTA: %s", esp_err_to_name(ret));
+    } else {
+        ret = ota_update_confirm_after_boot();
+        if (ret != ESP_OK) {
+            ESP_LOGW(TAG, "Не удалось подтвердить прошивку: %s", esp_err_to_name(ret));
+        } else {
+            ESP_LOGI(TAG, "Прошивка подтверждена, откат отменён");
+        }
+    }
+
     /* Инициализировать DLNA MediaRenderer (некритичный компонент) */
     esp_err_t dlna_ret = dlna_renderer_init();
     start_optional("DLNA MediaRenderer init", dlna_ret);
@@ -187,6 +202,11 @@ static esp_err_t wifi_connect_and_wait(void)
         dlna_ret = dlna_renderer_start();
         if (dlna_ret == ESP_OK) {
             ESP_LOGI(TAG, "DLNA MediaRenderer запущен");
+
+    /* Запустить веб-сервер (некритичный компонент) */
+    /* Небольшая задержка, чтобы стек сети полностью инициализировался */
+    vTaskDelay(pdMS_TO_TICKS(5000));
+    start_optional("Веб-сервер", ws_server_start());
         } else {
             start_optional("DLNA MediaRenderer start", dlna_ret);
         }
