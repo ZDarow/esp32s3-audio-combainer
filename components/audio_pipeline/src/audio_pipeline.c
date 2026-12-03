@@ -819,13 +819,21 @@ esp_err_t audio_pipeline_create(const audio_pipeline_cfg_t *cfg,
         return ret;
     }
 
+    /* Определить битность для I2S конфигурации */
+    i2s_data_bit_width_t i2s_bit_width;
+    if (cfg->bits_per_sample == 16) {
+        i2s_bit_width = I2S_DATA_BIT_WIDTH_16BIT;
+    } else if (cfg->bits_per_sample == 24) {
+        i2s_bit_width = I2S_DATA_BIT_WIDTH_24BIT;
+    } else {
+        i2s_bit_width = I2S_DATA_BIT_WIDTH_32BIT;
+    }
+
+    i2s_slot_mode_t i2s_slot_mode = (cfg->channels == 1) ? I2S_SLOT_MODE_MONO : I2S_SLOT_MODE_STEREO;
+
     i2s_std_config_t std_cfg = {
         .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(cfg->sample_rate),
-        .slot_cfg = I2S_STD_MSB_SLOT_DEFAULT_CONFIG(
-            cfg->bits_per_sample == 16 ? I2S_DATA_BIT_WIDTH_16BIT :
-            cfg->bits_per_sample == 24 ? I2S_DATA_BIT_WIDTH_24BIT :
-                                         I2S_DATA_BIT_WIDTH_32BIT,
-            cfg->channels == 1 ? I2S_SLOT_MODE_MONO : I2S_SLOT_MODE_STEREO),
+        .slot_cfg = I2S_STD_MSB_SLOT_DEFAULT_CONFIG(i2s_bit_width, i2s_slot_mode),
         .gpio_cfg = {
             .mclk = GPIO_NUM_NC,
             .bclk = GPIO_NUM_5,
