@@ -377,6 +377,9 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt)
     return ESP_OK;
 }
 
+/* Уничтожить HTTP stream */
+static void http_stream_destroy(http_stream_t *http);
+
 /* Создать HTTP stream */
 static esp_err_t http_stream_create(http_stream_t **out, const char *url)
 {
@@ -418,6 +421,15 @@ static esp_err_t http_stream_create(http_stream_t **out, const char *url)
     http->status_code = esp_http_client_get_status_code(http->client);
     http->content_length = esp_http_client_get_content_length(http->client);
     http->connected = true;
+
+    /* Проверить статус ответа — сервер может вернуть ошибку или не-аUDIO контент */
+    if (http->status_code < 200 || http->status_code >= 300) {
+        ESP_LOGW(TAG, "Сервер вернул статус %d для URL %s",
+                 http->status_code, url);
+        http_stream_destroy(http);
+        *out = NULL;
+        return ESP_ERR_INVALID_RESPONSE;
+    }
 
     ESP_LOGI(TAG, "HTTP stream подключён: URL=%s, статус=%d, длина=%d",
              url, http->status_code, http->content_length);
@@ -527,6 +539,16 @@ static void http_stream_task(void *pvParameters)
         if (ret != ESP_OK) {
             ESP_LOGE(TAG, "Не удалось подключиться к HTTP потоку: %s", esp_err_to_name(ret));
             pipeline_set_state(pl, AUDIO_STATE_ERROR);
+
+            /* Если сервер вернул не-аUDIO контент, сразу переключаемся на следующий URL
+             * без ожидания reconnect. */
+            if (ret == ESP_ERR_INVALID_RESPONSE) {
+                pipeline_send_event(pl, AUDIO_EVENT_STREAM_ERROR, NULL, 0);
+                xSemaphoreTake(pl->state_mutex, portMAX_DELAY);
+                pl->play_requested = false;
+                xSemaphoreGive(pl->state_mutex);
+                continue;
+            }
 
             if (pl->cfg.auto_reconnect && pl->reconnect_count < MAX_RECONNECT_ATTEMPTS) {
                 pl->reconnect_count++;

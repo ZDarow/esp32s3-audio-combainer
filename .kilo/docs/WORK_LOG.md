@@ -290,3 +290,49 @@
 - Сборка успешна: audio_combainer.bin ~0xe0330 байт (5% свободного места).
 - Прошивка загружена на ESP32-S3 через /dev/ttyACM0 (требуется полное стирание флеша).
 - Изменённые файлы: components/wifi_sta/ (переработан), components/audio_pipeline/src/audio_pipeline.c (User-Agent, underrun), main/audio_player.c (новые URL, ожидание IP), sdkconfig.defaults (Flash 16MB), components/wifi_sta/include/wifi_sta.h (новая сигнатура), .kilo/docs/APPROVED_PLAN.md, .kilo/docs/WORK_LOG.md
+
+## [2026-12-03] Завершение этапа P2 — Аудиопайплайн + Wi-Fi
+- P2 статус: completed (завершён) в APPROVED_PLAN.md
+- Все архитектурные исправления внедрены:
+  * Wi-Fi state machine: connect в обработчике WIFI_EVENT_STA_START (ESP_ERR_WIFI_STATE устранён)
+  * DNS гонка: пайплайн запускается после IP_EVENT_STA_GOT_IP (IP 192.168.1.133)
+  * User-Agent: VLC/3.0.16 LibVLC/3.0.16 для обхода фильтров Icecast
+  * Underrun: цифровая тишина при пустом буфере (защита динамика от треска)
+  * Flash: 2MB → 16MB (CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y)
+- HTTP заголовки: User-Agent, Icy-Metadata, Accept, Connection добавлены в http_stream_create()
+- Проверка статуса HTTP ответа: не-аUDIO ответы (статус не 2xx) возвращают ESP_ERR_INVALID_RESPONSE
+- Автоперебор станций: при ошибке потока переключается на следующий URL из TEST_STREAM_URLS (7 станций)
+- Протестировано на ESP32-S3 DevKitC:
+  * Deutschlandfunk (http://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3) — сервер вернул статус 0, отклонён
+  * KEXP Seattle (http://kexp-mp3-128.streamguys1.com/kexp128.mp3) — работает 50+ секунд, состояние PLAYING стабильно
+- Сборка успешна: audio_combainer.bin 0xf4380 байт (5% свободного места)
+- Прошивка загружена на ESP32-S3 через /dev/ttyACM0 (требуется полное стирание флеша)
+- Коммит 4eb99c4 отправлен в origin/main
+- Дополнительное оборудование для MP3/AAC/FLAC/Ogg НЕ требуется (ESP32-S3 процессор + PSRAM 8 МБ достаточны)
+- Следующий этап: P3 — DLNA-рендерер
+- Изменённые файлы: components/wifi_sta/, components/audio_pipeline/src/audio_pipeline.c, components/audio_pipeline/include/audio_pipeline.h, main/audio_player.c, main/CMakeLists.txt, sdkconfig.defaults, components/wifi_sta/include/wifi_sta.h, .kilo/docs/APPROVED_PLAN.md, .kilo/docs/WORK_LOG.md
+
+## [2026-12-03] Аудит стороннего репозитория jmper-ha/jradio
+- Создан файл документации .kilo/docs/AUDIT_JMHA_JRADIO.md с подробным анализом репозитория https://github.com/jmper-ha/jradio
+- Репозиторий: ESP32 internet radio player с USB, SD, BLUETOOTH, DLNA, Яндекс Музыка и FM-Radio (753 коммитов, 31 звезда, 11 форков)
+- Аппаратная платформа: ESP32-S3, 16 МБ Flash, 8 МБ PSRAM, ЦАП PCM5102 по I2S — та же, что и наш проект
+- Выявлены полезные концепции:
+  * Компонентная изоляция (22+ компонентов с явными зависимостями REQUIRES/PRIV_REQUIRES)
+  * Машина состояний плеера с чистой функцией принятия решений player_control_decide()
+  * Очередь команд (8 команд, серийная обработка)
+  * Снимок состояния player_snapshot_t для UI диффов (memcmp сравнение)
+  * Опциональные подсистемы start_optional() — нефатальные модули не вызывают перезагрузку
+  * Цепочка треков через функцию-указатель internet_radio_track_source_fn
+  * Тихие пробуждения alarm_quiet_wake() / power_restore_quiet_wake()
+- Выявлены антипаттерны которых следует избегать:
+  * CONFIG_MBEDTLS_DYNAMIC_BUFFER — портит TLS записи на неблокирующем сокете
+  * Неограниченный таймаут чтения HTTP — блокирует цикл декодирования на 10 с
+  * Блокирующие вызовы на HTTP серверной задаче
+  * User-Agent Mozilla/5.0 — станции возвращают 302 Found → HTML вместо аудио
+  * Буфер input < DMA буфера I2S — высокий битрейт FLAC глючит на сетевых рывках
+- Рекомендации по интеграции:
+  * Приоритет 1: start_optional() паттерн, player_snapshot_t для WebSocket (P5)
+  * Приоритет 2: компонент dlna_renderer/ по модели dlna/ из jradio (P3), декодер MP3/AAC (P2.4)
+  * Приоритет 3: тихие пробуждения, глубокий сон (P6)
+- Совместимость с нашим проектом: высокая — та же аппаратная платформа, те же проблемы HTTP потоков
+- Изменённые файлы: .kilo/docs/AUDIT_JMHA_JRADIO.md (создан), .kilo/docs/WORK_LOG.md

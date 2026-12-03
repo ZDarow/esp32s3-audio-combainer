@@ -32,6 +32,9 @@ static const char *TEST_STREAM_URLS[] = {
 };
 #define TEST_STREAM_COUNT (sizeof(TEST_STREAM_URLS) / sizeof(TEST_STREAM_URLS[0]))
 
+/* Текущий индекс потока для автоперебора при сбое */
+static size_t g_current_stream_index = 0;
+
 /* Дескриптор пайплайна */
 static void *g_pipeline = NULL;
 
@@ -54,7 +57,14 @@ static void audio_event_handler(audio_event_t event, const void *data,
             ESP_LOGW(TAG, "Событие: опустошение буфера (underrun)");
             break;
         case AUDIO_EVENT_STREAM_ERROR:
-            ESP_LOGE(TAG, "Событие: ошибка потока");
+            ESP_LOGE(TAG, "Событие: ошибка потока, пробуем следующую станцию...");
+            /* При ошибке потока переключаемся на следующий URL */
+            g_current_stream_index = (g_current_stream_index + 1) % TEST_STREAM_COUNT;
+            ESP_LOGI(TAG, "Переключение на станцию %zu/%d: %s",
+                     g_current_stream_index + 1, TEST_STREAM_COUNT,
+                     TEST_STREAM_URLS[g_current_stream_index]);
+            audio_pipeline_set_track(g_pipeline, TEST_STREAM_URLS[g_current_stream_index]);
+            audio_pipeline_play(g_pipeline);
             break;
         case AUDIO_EVENT_STREAM_RECONNECTING:
             ESP_LOGI(TAG, "Событие: переподключение к потоку");
@@ -108,7 +118,7 @@ void app_main(void)
 
     /* 2. Настроить конфигурацию пайплайна */
     audio_pipeline_cfg_t cfg = AUDIO_PIPELINE_CFG_DEFAULT();
-    cfg.url = TEST_STREAM_URLS[0];  /* Первый тестовый поток */
+    cfg.url = TEST_STREAM_URLS[g_current_stream_index];  /* Первый тестовый поток */
     cfg.sample_rate = 44100;
     cfg.channels = 2;
     cfg.bits_per_sample = 16;
