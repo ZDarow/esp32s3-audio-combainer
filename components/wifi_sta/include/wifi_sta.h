@@ -14,21 +14,15 @@ extern "C" {
  * @brief Инициализировать Wi-Fi в режиме STA (клиент)
  *
  * Настраивает esp_netif, esp_wifi, регистрирует обработчики событий.
- * Должна быть вызвана перед app_wifi_connect().
- *
- * @return ESP_OK на успех, иначе код ошибки
- */
-esp_err_t app_wifi_init(void);
-
-/**
- * @brief Подключиться к Wi-Fi сети
+ * Конфигурация (SSID/пароль) применяется при событии WIFI_EVENT_STA_START,
+ * после чего вызывается esp_wifi_connect() автоматически.
  *
  * @param ssid      Имя сети (SSID)
  * @param password  Пароль сети (может быть NULL для открытых сетей)
  *
  * @return ESP_OK на успех, иначе код ошибки
  */
-esp_err_t app_wifi_connect(const char *ssid, const char *password);
+esp_err_t app_wifi_init(const char *ssid, const char *password);
 
 /**
  * @brief Отключиться от Wi-Fi сети

@@ -402,6 +402,12 @@ static esp_err_t http_stream_create(http_stream_t **out, const char *url)
         return ESP_ERR_NO_MEM;
     }
 
+    /* Установить HTTP заголовки для интернет-радио потоков */
+    esp_http_client_set_header(http->client, "User-Agent", "VLC/3.0.16 LibVLC/3.0.16");
+    esp_http_client_set_header(http->client, "Icy-Metadata", "1");
+    esp_http_client_set_header(http->client, "Accept", "audio/mpeg, audio/aacp, audio/flac, audio/wav, */*");
+    esp_http_client_set_header(http->client, "Connection", "keep-alive");
+
     esp_err_t ret = esp_http_client_open(http->client, 0);
     if (ret != ESP_OK) {
         esp_http_client_cleanup(http->client);
@@ -645,6 +651,11 @@ static void decoder_task(void *pvParameters)
         if (read == 0) {
             /* Буфер пуст - possible underrun */
             pipeline_send_event(pl, AUDIO_EVENT_BUFFER_UNDERRUN, NULL, 0);
+            /* Генерируем цифровую тишину, чтобы защитить динамик от треска */
+            memset(samples, 0, write_size);
+            size_t bytes_written = 0;
+            i2s_channel_write(pl->i2s_chan, samples, write_size,
+                              &bytes_written, portMAX_DELAY);
             vTaskDelay(pdMS_TO_TICKS(10));
             continue;
         }

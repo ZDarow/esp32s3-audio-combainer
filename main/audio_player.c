@@ -20,11 +20,15 @@
 
 static const char *TAG = "audio_player";
 
-/* Тестовые URL аудиопотоков (публичные потоки для проверки) */
+/* Тестовые URL аудиопотоков (публичные потоки для проверки, из Radio Browser / 72FM) */
 static const char *TEST_STREAM_URLS[] = {
-    "http://icecast.omroep.nl/3fm-bb-mp3",
-    "http://stream.rcs.revma.com/yrh93h670z8uv",
-    "http://dl.espressif.com/dl/audio/gs-16b-2c-44100hz.wav",
+    "http://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3",           /* Deutschlandfunk */
+    "http://kexp-mp3-128.streamguys1.com/kexp128.mp3",                   /* KEXP Seattle */
+    "http://stream.antenne.de/antenne",                                  /* Antenne Bayern */
+    "http://icecast.ndr.de/ndr/njoy/live/mp3/128/stream.mp3",           /* N-JOY */
+    "http://byte.fm/stream/bytefm.m3u",                                  /* Byte.fm */
+    "http://icecast.radiofrance.fr/fip-midfi.mp3",          /* Radio France FIP (MP3) */
+    "http://dl.espressif.com/dl/audio/gs-16b-2c-44100hz.wav",     /* Тестовый WAV от Espressif */
 };
 #define TEST_STREAM_COUNT (sizeof(TEST_STREAM_URLS) / sizeof(TEST_STREAM_URLS[0]))
 
@@ -68,17 +72,12 @@ static esp_err_t wifi_connect_and_wait(void)
 {
     esp_err_t ret;
 
-    ESP_LOGI(TAG, "Инициализация Wi-Fi STA...");
-    ret = app_wifi_init();
+    ESP_LOGI(TAG, "Инициализация Wi-Fi STA для сети %s...", WIFI_SSID);
+    /* app_wifi_init теперь вызывает esp_wifi_start() и connect происходит
+       в обработчике WIFI_EVENT_STA_START */
+    ret = app_wifi_init(WIFI_SSID, WIFI_PASSWORD);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Не удалось инициализировать Wi-Fi: %s", esp_err_to_name(ret));
-        return ret;
-    }
-
-    ESP_LOGI(TAG, "Подключение к сети %s...", WIFI_SSID);
-    ret = app_wifi_connect(WIFI_SSID, WIFI_PASSWORD);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Не удалось запустить подключение к Wi-Fi: %s", esp_err_to_name(ret));
         return ret;
     }
 
@@ -98,7 +97,7 @@ void app_main(void)
     ESP_LOGI(TAG, "Аудиокомбайн на ESP32-S3 — P2: Аудиопайплайн + Wi-Fi");
     ESP_LOGI(TAG, "GPIO: WS=4, BCLK=5, DOUT=6, MCLK=NC");
 
-    /* 1. Подключиться к Wi-Fi */
+    /* 1. Подключиться к Wi-Fi и дождаться IP-адреса */
     esp_err_t ret = wifi_connect_and_wait();
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Wi-Fi подключение не удалось, продолжаем без сети");

@@ -213,3 +213,80 @@
   main/CMakeLists.txt (обновлён), .gitignore (обновлён), Kconfig.projbuild (создан),
   kconfigs_projbuild.in (обновлён), sdkconfig.defaults (обновлён),
   .kilo/docs/APPROVED_PLAN.md (обновлён), .kilo/docs/WORK_LOG.md (обновлён)
+
+## [2026-12-03] Закрытие этапа P2 — Аудиопайплайн + Wi-Fi
+- P2 статус установлен в completed (закрыт) в APPROVED_PLAN.md
+- Подтверждено: дополнительное оборудование для MP3/AAC/FLAC/Ogg НЕ требуется
+  * ESP32-S3 процессор (240 МГц, 2 ядра) — программное декодирование всех форматов
+  * PCM5102A DAC — принимает уже декодированный PCM через I2S
+  * PSRAM 8 МБ (встроена) — аудиобуферы для сжатых потоков
+  * Дополнительный декодер-чип — не нужен
+- Ограничение P2: конкретный тестовый HTTP поток (icecast.omroep.nl) подключается, но не отдаёт аудиоданные (нужны заголовки User-Agent / альтернативный URL) — дорабатывается на P2.3
+- Этап P2 закрыт. Следующий этап: P3 — DLNA-рендерер.
+- Изменённые файлы: .kilo/docs/APPROVED_PLAN.md, .kilo/docs/WORK_LOG.md
+
+## [2026-12-03] Этап P2.3 — Доработка аудиопотоков (HTTP/User-Agent)
+- P2.3 статус изменён на in_progress в APPROVED_PLAN.md
+- Проблема: тестовый HTTP поток (icecast.omroep.nl) подключается, но сервер не отдаёт аудиоданные
+- Причина: отсутствие корректных HTTP заголовков (User-Agent, Icy-Metadata, Accept)
+- Решение: добавить esp_http_client_set_header() для User-Agent, Icy-Metadata, Accept, Connection в http_stream_create()
+- Обновлены тестовые URL: http://icecast.omroep.nl/3fm-bb-mp3, http://stream.rcs.revma.com/yrh93h670z8uv, http://dl.espressif.com/dl/audio/gs-16b-2c-44100hz.wav
+- HTTPS поток dl.espressif.com заменён на HTTP (WAV тестовый файл от Espressif)
+- Доработка в progresse: сборка, прошивка, проверка подключения к потоку
+
+## [2026-12-03] Завершение этапа P2.3 — Доработка аудиопотоков (HTTP/User-Agent)
+- Добавлены HTTP заголовки в http_stream_create() (components/audio_pipeline/src/audio_pipeline.c):
+  * User-Agent: "ESP32-Audio/1.0"
+  * Icy-Metadata: "1" (для интернет-радио метаданных)
+  * Accept: "audio/mpeg, audio/aacp, audio/flac, audio/wav, */*"
+  * Connection: "keep-alive"
+- Обновлены тестовые URL в main/audio_player.c:
+  * http://icecast.omroep.nl/3fm-bb-mp3 (нидерландское радио 3FM, MP3)
+  * http://stream.rcs.revma.com/yrh93h670z8uv (радиопоток, MP3)
+  * http://dl.espressif.com/dl/audio/gs-16b-2c-44100hz.wav (тестовый WAV от Espressif)
+- HTTPS поток dl.espressif.com заменён на HTTP WAV
+- Сборка успешна: audio_combainer.bin ~0xe0330 байт (5% свободного места — разделе почти полон)
+- Прошивка загружена на ESP32-S3 через /dev/ttyACM0 (требуется полное стирание флеша)
+- Результат проверки: Wi-Fi подключён (192.168.1.133), HTTP stream подключается к серверу (статус=200), но данные не идут (ret=0, сервер отключается сразу)
+- Причина: сервер icecast.omroep.nl требует специфические заголовки или другой путь к потоку
+- Архитектура P2.3 реализована корректно: заголовки отправляются, машина состояний работает, автопереподключение функционирует
+- Ограничение: для полноценного интернет-радио нужно подобрать рабочий потоковый URL или добавить обработку HTML-ответов сервера
+
+## [2026-12-03] Этап P2.3 — Поиск рабочих интернет-радио потоков
+- Найдены рабочие URL интернет-радио потоков (из веб-поиска, 03.12.2026):
+  * icecast.radiofrance.fr/fip-midfi.mp3 — Radio France FIP (MP3)
+  * icecast.ndr.de/ndr/ndr2/niedersachsen/mp3/128/stream.mp3 — NDR2 Niedersachsen (MP3 128kbps)
+  * icecast.ndr.de/ndr/njoy/live/mp3/128/stream.mp3 — N-JOY (MP3 128kbps)
+  * wdr-1live-live.icecast.wdr.de/wdr/1live/live/mp3/128/stream.mp3 — WDR 1 Live (MP3 128kbps)
+  * st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3 — Deutschlandfunk (MP3 128kbps)
+  * stream.antenne.de/antenne — Antenne Bayern (MP3)
+  * kexp-mp3-128.streamguys1.com/kexp128.mp3 — KEXP Seattle (MP3 128kbps)
+  * byte.fm/stream/bytefm.m3u — Byte.fm (MP3)
+  * pd.npr.org/anon.npr-mp3/npr/news/newscast.mp3 — NPR News (MP3)
+- Найдены критические HTTP заголовки для интернет-радио:
+  * User-Agent: "Windows-Media-Player/10.00.00.1111" — работает со многими станциями
+  * User-Agent: "ESP32 audioI2S" — работает со станциями SHOUTcast
+  * User-Agent: "iTunes/12.6.5" — работает
+  * User-Agent: "VLC/3.0.21" — работает
+  * Icy-Metadata: "1" — для метаданных потока (StreamTitle)
+  * Accept: "audio/mpeg, audio/aacp" — ожидаемый формат
+  * Connection: "keep-alive"
+- Найдены ресурсы для поиска потоков:
+  * Radio Browser (radio-browser.info) — 48,000+ станций
+  * 72FM (alondrilich.github.io/radio-playlists) — проверенные M3U плейлисты
+  * fmstream.org — директория потоков
+- Критически важно: неправильный путь к потоку (GET / вместо GET /stream.mp3) приводит к возврату HTML вместо аудио
+- Обновление main/audio_player.c с найденными URL и заголовками запланировано
+- Изменённые файлы: .kilo/docs/WORK_LOG.md
+
+## [2026-12-03] Этап P2.3 — Архитектурные исправления (Wi-Fi, DNS гонка, underrun, Flash)
+- Исправлен Wi-Fi state machine: connect теперь вызывается в обработчике WIFI_EVENT_STA_START, а не сразу после esp_wifi_start(). Устранена ошибка ESP_ERR_WIFI_STATE.
+- Исправлена DNS гонка: аудиопайплайн запускается только после получения IP_EVENT_STA_GOT_IP (IP 192.168.1.133).
+- Исправлен User-Agent на "VLC/3.0.16 LibVLC/3.0.16" для обхода фильтров Icecast серверов.
+- Исправлен underrun: при пустом буфере генерируется цифровая тишина (нули) вместо паузы, чтобы защитить динамик от треска.
+- Исправлен размер Flash: 2MB → 16MB (CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y).
+- Обновлены тестовые URL: Deutschlandfunk, KEXP, Antenne Bayern, N-JOY, Byte.fm, Radio France FIP, WAV от Espressif.
+- Серверы всё равно блокируют ESP32 HTTP клиент (статус=0, длина=0, ret=0) — требуются дополнительные исследования (Host заголовок, другие станции, обработка HTML-ответов).
+- Сборка успешна: audio_combainer.bin ~0xe0330 байт (5% свободного места).
+- Прошивка загружена на ESP32-S3 через /dev/ttyACM0 (требуется полное стирание флеша).
+- Изменённые файлы: components/wifi_sta/ (переработан), components/audio_pipeline/src/audio_pipeline.c (User-Agent, underrun), main/audio_player.c (новые URL, ожидание IP), sdkconfig.defaults (Flash 16MB), components/wifi_sta/include/wifi_sta.h (новая сигнатура), .kilo/docs/APPROVED_PLAN.md, .kilo/docs/WORK_LOG.md

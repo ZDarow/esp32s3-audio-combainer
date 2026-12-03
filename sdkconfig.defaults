@@ -20,3 +20,6 @@ CONFIG_HEAP_TRACING_STANDALONE=y
 # Wi-Fi настройки
 CONFIG_WIFI_SSID="Keenetic"
 # CONFIG_WIFI_PASSWORD устанавливается локально в sdkconfig (не коммитить!)
+
+# Размер Flash (физически 16MB на ESP32-S3 DevKitC)
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y

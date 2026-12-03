@@ -4,6 +4,11 @@
  *
  * Wi-Fi STA (клиент) компонент для подключения к беспроводной сети.
  * Обеспечивает инициализацию, подключение и ожидание IP-адреса.
+ *
+ * Архитектура событий:
+ *   app_wifi_init() → esp_wifi_start() → WIFI_EVENT_STA_START → esp_wifi_connect()
+ *                                 → WIFI_EVENT_STA_CONNECTED
+ *                                 → IP_EVENT_STA_GOT_IP → ready for audio pipeline
  */
 
 #include <string.h>
@@ -39,6 +44,11 @@ static int s_retry_num = 0;
 /* Флаг первичного подключения */
 static bool s_is_connected = false;
 
+/* SSID и пароль для применения при старте */
+static char s_sta_ssid[32] = {0};
+static char s_sta_password[64] = {0};
+static bool s_config_pending = false;
+
 /* ============================================================================
  * Обработчики событий Wi-Fi
  * ============================================================================ */
@@ -49,6 +59,25 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,
     if (event_base == WIFI_EVENT) {
         switch (event_id) {
             case WIFI_EVENT_STA_START:
+                ESP_LOGI(TAG, "Wi-Fi STA запущен");
+                /* Применяем конфигурацию, если она была установлена до start */
+                if (s_config_pending) {
+                    ESP_LOGI(TAG, "Применение конфигурации Wi-Fi для сети: %s", s_sta_ssid);
+                    wifi_config_t wifi_config = {0};
+                    strncpy((char *)wifi_config.sta.ssid, s_sta_ssid,
+                            sizeof(wifi_config.sta.ssid) - 1);
+                    if (s_sta_password[0] != '\0') {
+                        strncpy((char *)wifi_config.sta.password, s_sta_password,
+                                sizeof(wifi_config.sta.password) - 1);
+                        wifi_config.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+                    } else {
+                        wifi_config.sta.threshold.authmode = WIFI_AUTH_OPEN;
+                    }
+                    wifi_config.sta.pmf_cfg.capable = true;
+                    wifi_config.sta.pmf_cfg.required = false;
+                    esp_wifi_set_config(WIFI_IF_STA, &wifi_config);
+                    s_config_pending = false;
+                }
                 ESP_LOGI(TAG, "Wi-Fi STA запущен, подключение...");
                 esp_wifi_connect();
                 break;
@@ -88,9 +117,20 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,
  * Публичный API
  * ============================================================================ */
 
-esp_err_t app_wifi_init(void)
+esp_err_t app_wifi_init(const char *ssid, const char *password)
 {
     esp_err_t ret;
+
+    if (ssid == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    /* Сохраняем SSID и пароль для применения при WIFI_EVENT_STA_START */
+    strncpy(s_sta_ssid, ssid, sizeof(s_sta_ssid) - 1);
+    if (password != NULL) {
+        strncpy(s_sta_password, password, sizeof(s_sta_password) - 1);
+    }
+    s_config_pending = true;
 
     /* Инициализировать NVS (требуется для Wi-Fi) */
     ret = nvs_flash_init();
@@ -146,7 +186,8 @@ esp_err_t app_wifi_init(void)
                                               &wifi_event_handler,
                                               NULL, NULL);
     if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Не зарегистрировать обработчик WIFI_EVENT: %s", esp_err_to_name(ret));
+        ESP_LOGE(TAG, "Не зарегистрировать обработчик WIFI_EVENT: %s",
+                 esp_err_to_name(ret));
         return ret;
     }
 
@@ -155,7 +196,8 @@ esp_err_t app_wifi_init(void)
                                               &wifi_event_handler,
                                               NULL, NULL);
     if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Не зарегистрировать обработчик IP_EVENT: %s", esp_err_to_name(ret));
+        ESP_LOGE(TAG, "Не зарегистрировать обработчик IP_EVENT: %s",
+                 esp_err_to_name(ret));
         return ret;
     }
 
@@ -166,52 +208,14 @@ esp_err_t app_wifi_init(void)
         return ret;
     }
 
-    /* Запустить Wi-Fi */
+    /* Запустить Wi-Fi — connect произойдёт в обработчике WIFI_EVENT_STA_START */
     ret = esp_wifi_start();
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Не удалось запустить Wi-Fi: %s", esp_err_to_name(ret));
         return ret;
     }
 
-    ESP_LOGI(TAG, "Wi-Fi STA инициализирован");
-    return ESP_OK;
-}
-
-esp_err_t app_wifi_connect(const char *ssid, const char *password)
-{
-    if (ssid == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    wifi_config_t wifi_config = {0};
-    strncpy((char *)wifi_config.sta.ssid, ssid, sizeof(wifi_config.sta.ssid) - 1);
-
-    if (password != NULL) {
-        strncpy((char *)wifi_config.sta.password, password,
-                sizeof(wifi_config.sta.password) - 1);
-        wifi_config.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
-    } else {
-        wifi_config.sta.threshold.authmode = WIFI_AUTH_OPEN;
-    }
-
-    wifi_config.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
-    wifi_config.sta.pmf_cfg.capable = true;
-    wifi_config.sta.pmf_cfg.required = false;
-
-    esp_err_t ret = esp_wifi_set_config(WIFI_IF_STA, &wifi_config);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Не удалось установить конфигурацию Wi-Fi: %s",
-                 esp_err_to_name(ret));
-        return ret;
-    }
-
-    ESP_LOGI(TAG, "Подключение к сети: %s", ssid);
-    ret = esp_wifi_connect();
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Не удалось начать подключение: %s", esp_err_to_name(ret));
-        return ret;
-    }
-
+    ESP_LOGI(TAG, "Wi-Fi STA инициализирован, ожидание подключения...");
     return ESP_OK;
 }
 
