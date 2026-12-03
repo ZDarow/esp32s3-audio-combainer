@@ -188,3 +188,28 @@
 - Остаётся только подключить Wi-Fi для реального HTTP стриминга (сейчас getaddrinfo падает без сети)
 - P2 статус изменён на completed в APPROVED_PLAN.md
 - Изменённые файлы: components/audio_pipeline/ (создан), main/audio_player.c (обновлён), main/CMakeLists.txt (обновлён), .kilo/docs/APPROVED_PLAN.md, .kilo/docs/WORK_LOG.md
+
+## [2026-12-03] Завершение этапа P2 — Wi-Fi STA + исправление TLS
+- Создан компонент components/wifi_sta с подключением к Wi-Fi (STA mode)
+  * app_wifi_init() — инициализация NVS, esp_netif, esp_wifi
+  * app_wifi_connect() — подключение к сети по SSID/паролю
+  * app_wifi_wait_for_ip() — ожидание IP-адреса с таймаутом
+  * app_wifi_get_ip(), app_wifi_is_connected() — получение статуса
+  * Автоповтор подключения (5 попыток)
+- Интегрирован Wi-Fi в main/audio_player.c: подключение перед запуском пайплайна
+- Исправлен TLS/SSL в аудиопайплайне: esp_crt_bundle_attach для сертификатов, mbedtls в PRIV_REQUIRES
+- Переключены тестовые URL на HTTP (HTTPS поток dl.espressif.com не отвечает)
+- main/include/wifi_config.h — локальный файл с SSID/паролем (в .gitignore, не коммитится)
+- Kconfig.projbuild — опции CONFIG_WIFI_SSID/CONFIG_WIFI_PASSWORD
+- sdkconfig.defaults — SSID по умолчанию (Keenetic), пароль не коммитится
+- Проверено на ESP32-S3 DevKitC: Wi-Fi подключён (192.168.1.133, WPA3-SAE, канал 11),
+  HTTP stream подключается к серверу, автопереподключение работает (5 попыток),
+  I2S выводит на PCM5102A, майшина состояний функционирует
+- Сборка успешна: audio_combainer.bin ~0xe0330 байт (12% свободного места)
+- Прошивка загружена на ESP32-S3 через /dev/ttyACM0 (требуется полное стирание флеша)
+- Коммит 5d94cef отправлен в origin/main
+- Изменённые файлы: components/wifi_sta/ (создан), components/audio_pipeline/CMakeLists.txt (обновлён),
+  components/audio_pipeline/src/audio_pipeline.c (обновлён), main/audio_player.c (обновлён),
+  main/CMakeLists.txt (обновлён), .gitignore (обновлён), Kconfig.projbuild (создан),
+  kconfigs_projbuild.in (обновлён), sdkconfig.defaults (обновлён),
+  .kilo/docs/APPROVED_PLAN.md (обновлён), .kilo/docs/WORK_LOG.md (обновлён)
