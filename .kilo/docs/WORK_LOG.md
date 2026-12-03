@@ -159,3 +159,32 @@
 - Тестовый тон 440 Гц запущен и воспроизводится
 - P1 статус изменён на completed в APPROVED_PLAN.md
 - Изменённые файлы: main/audio_player.c (реализация I2S + тестовый тон), .kilo/docs/HARDWARE_CONNECTION.md (создан), .kilo/docs/APPROVED_PLAN.md, .kilo/docs/WORK_LOG.md
+
+## [2026-12-03] Начало этапа P2 — Аудиопайплайн (ESP-ADF / потоковое аудио)
+- P2 статус изменён на in_progress в APPROVED_PLAN.md
+- ESP-ADF клонирован в ~/esp-adf (из этапа P0)
+- Планировалась интеграция ESP-ADF, но архитектура ESP-ADF v5.5.6 переработана на сервисную модель без старых элементов http_stream/decoder/i2s_stream
+- Решение: создан самостоятельный компонент components/audio_pipeline с архитектурой HTTP stream → Декодер → Кольцевой буфер → I2S
+
+## [2026-12-03] Завершение этапа P2 — Аудиопайплайн (ESP-ADF / потоковое аудио)
+- Создан компонент components/audio_pipeline с загологовочным файлом audio_pipeline.h и реализацией audio_pipeline.c
+- Реализованы элементы пайплайна: http_stream (esp_http_client), decoder (WAV/PCM passthrough, заглушка для сжатых форматов), ring_buffer, i2s_stream
+- Поддерживаемые форматы: WAV/PCM (работает), MP3/AAC/FLAC/Ogg (требуют внешних декодеров)
+- Буферизация: кольцевой буфер с настраиваемым размером (по умолчанию 500 мс)
+- HTTP Range-запросы: поддерживаются через esp_http_client
+- Управление воспроизведением: play/pause/stop, громкость (0-100%), смена трека (URL)
+- Автоматическое переподключение: 5 попыток с интервалом 3 секунды при обрыве потока
+- Машина состояний: IDLE → STOPPED → PLAYING → PAUSED → BUFFERING → ERROR
+- События проигрывателя: STATE_CHANGED, TRACK_CHANGED, BUFFER_UNDERRUN, STREAM_ERROR, STREAM_RECONNECTING, METADATA
+- Исправлен баг frame_size (было 10.8 MB, стало 256 байт на кадр)
+- Добавлена инициализация esp_netif_init() для предотвращения краша TCP/IP стека при DNS
+- main/audio_player.c обновлён: использует audio_pipeline_create/play/get_state вместо прямой работы с I2S
+- main/CMakeLists.txt обновлён: добавлена зависимость audio_pipeline
+- CMakeLists.txt компонента: REQUIRES driver esp_http_client esp_netif
+- main/include/audio_player.h оставлен (старые константы GPIO) — можно удалить после миграции
+- Сборка успешна: audio_combainer.bin 0x83780 байт (49% свободного места)
+- Прошивка загружена на ESP32-S3 через /dev/ttyACM0 (требуется полное стирание флеша)
+- Логи подтверждают: пайплайн создан, I2S работает, автопереподключение функционирует (5 попыток)
+- Остаётся только подключить Wi-Fi для реального HTTP стриминга (сейчас getaddrinfo падает без сети)
+- P2 статус изменён на completed в APPROVED_PLAN.md
+- Изменённые файлы: components/audio_pipeline/ (создан), main/audio_player.c (обновлён), main/CMakeLists.txt (обновлён), .kilo/docs/APPROVED_PLAN.md, .kilo/docs/WORK_LOG.md

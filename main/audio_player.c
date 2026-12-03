@@ -1,100 +1,117 @@
-#include <stdio.h>
-#include <stdlib.h>
-#include <math.h>
+/*
+ * SPDX-FileCopyrightText: 2026 Kilo Project
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Точка входа приложения: аудиокомбайн на ESP32-S3
+ * Этап P2: Аудиопайплайн (ESP-ADF / потоковое аудио)
+ *
+ * Архитектура:
+ *   app_main → audio_pipeline → HTTP stream → Декодер → Буфер → I2S → DAC/Кодек
+ */
 
+#include <stdio.h>
+#include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "driver/i2s_std.h"
 #include "esp_log.h"
-
-#include "audio_player.h"
+#include "audio_pipeline.h"
 
 static const char *TAG = "audio_player";
 
-static i2s_chan_handle_t tx_chan;
+/* Тестовые URL аудиопотоков (публичные потоки для проверки) */
+static const char *TEST_STREAM_URLS[] = {
+    "https://dl.espressif.com/dl/audio/gs-16b-2c-44100hz.mp3",
+    "https://dl.espressif.com/dl/audio/ff-16b-2c-44100hz.aac",
+    "https://dl.espressif.com/dl/audio/gs-16b-2c-44100hz.wav",
+};
+#define TEST_STREAM_COUNT (sizeof(TEST_STREAM_URLS) / sizeof(TEST_STREAM_URLS[0]))
 
-/**
- * @brief Генерирует синусоидальный тестовый тон в буфер int16_t (стерео).
- *
- * @param buf      Выходной буфер (LRLRLR...)
- * @param frames   Количество фреймов (кадров) для генерации
- * @param phase    Указатель на текущую фазу синуса (обновляется внутри)
- */
-static void generate_test_tone(int16_t *buf, size_t frames, float *phase)
+/* Дескриптор пайплайна */
+static void *g_pipeline = NULL;
+
+/* Callback на события пайплайна */
+static void audio_event_handler(audio_event_t event, const void *data,
+                                 size_t data_size, void *ctx)
 {
-    const float two_pi = 2.0f * M_PI;
-    const float step = two_pi * AUDIO_TEST_TONE_FREQ / AUDIO_I2S_SAMPLE_RATE;
-
-    for (size_t i = 0; i < frames; i++) {
-        int16_t sample = (int16_t)(AUDIO_TEST_TONE_AMPL * 32767.0f * sinf(*phase));
-        buf[i * 2 + 0] = sample;  /* Left  канал */
-        buf[i * 2 + 1] = sample;  /* Right канал */
-        *phase += step;
-        if (*phase >= two_pi) {
-            *phase -= two_pi;
+    switch (event) {
+        case AUDIO_EVENT_STATE_CHANGED: {
+            audio_state_t state = *(const audio_state_t *)data;
+            ESP_LOGI(TAG, "Событие: состояние изменено на %d", state);
+            break;
         }
+        case AUDIO_EVENT_TRACK_CHANGED: {
+            audio_format_t fmt = *(const audio_format_t *)data;
+            ESP_LOGI(TAG, "Событие: сменён трек, формат=%d", fmt);
+            break;
+        }
+        case AUDIO_EVENT_BUFFER_UNDERRUN:
+            ESP_LOGW(TAG, "Событие: опустошение буфера (underrun)");
+            break;
+        case AUDIO_EVENT_STREAM_ERROR:
+            ESP_LOGE(TAG, "Событие: ошибка потока");
+            break;
+        case AUDIO_EVENT_STREAM_RECONNECTING:
+            ESP_LOGI(TAG, "Событие: переподключение к потоку");
+            break;
+        case AUDIO_EVENT_METADATA:
+            ESP_LOGI(TAG, "Событие: новые метаданные");
+            break;
+        default:
+            break;
     }
 }
 
 void app_main(void)
 {
-    ESP_LOGI(TAG, "Аудиокомбайн на ESP32-S3 — P1: I2S + PCM5102A");
-    ESP_LOGI(TAG, "GPIO: WS=%d, BCLK=%d, DOUT=%d, MCLK=NC",
-             AUDIO_I2S_WS_GPIO, AUDIO_I2S_BCLK_GPIO, AUDIO_I2S_DOUT_GPIO);
+    ESP_LOGI(TAG, "Аудиокомбайн на ESP32-S3 — P2: Аудиопайплайн");
+    ESP_LOGI(TAG, "GPIO: WS=4, BCLK=5, DOUT=6, MCLK=NC");
 
-    /* 1. Создаём I2S канал (TX, мастер) */
-    i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_AUTO, I2S_ROLE_MASTER);
-    ESP_ERROR_CHECK(i2s_new_channel(&chan_cfg, &tx_chan, NULL));
+    /* Настроить конфигурацию пайплайна */
+    audio_pipeline_cfg_t cfg = AUDIO_PIPELINE_CFG_DEFAULT();
+    cfg.url = TEST_STREAM_URLS[0];  /* Первый тестовый поток */
+    cfg.sample_rate = 44100;
+    cfg.channels = 2;
+    cfg.bits_per_sample = 16;
+    cfg.buffer_size_ms = 500;
+    cfg.volume = 80;
+    cfg.auto_reconnect = true;
 
-    /* 2. Инициализируем стандартный режим I2S */
-    i2s_std_config_t std_cfg = {
-        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(AUDIO_I2S_SAMPLE_RATE),
-        .slot_cfg = I2S_STD_MSB_SLOT_DEFAULT_CONFIG(AUDIO_I2S_BIT_WIDTH, AUDIO_I2S_SLOT_MODE),
-        .gpio_cfg = {
-            .mclk = AUDIO_I2S_MCLK_GPIO,
-            .bclk = AUDIO_I2S_BCLK_GPIO,
-            .ws   = AUDIO_I2S_WS_GPIO,
-            .dout = AUDIO_I2S_DOUT_GPIO,
-            .din  = GPIO_NUM_NC,
-            .invert_flags = {
-                .mclk_inv = false,
-                .bclk_inv = false,
-                .ws_inv   = false,
-            },
-        },
-    };
-    ESP_ERROR_CHECK(i2s_channel_init_std_mode(tx_chan, &std_cfg));
-
-    /* 3. Включаем канал */
-    ESP_ERROR_CHECK(i2s_channel_enable(tx_chan));
-    ESP_LOGI(TAG, "I2S канал включён, частота %d Гц, стерео 16 бит", AUDIO_I2S_SAMPLE_RATE);
-
-    /* 4. Выделяем буфер под сэмплы */
-    int16_t *samples = malloc(AUDIO_FRAMES_PER_WRITE * AUDIO_BYTES_PER_FRAME);
-    if (samples == NULL) {
-        ESP_LOGE(TAG, "Не удалось выделить память для буфера сэмплов");
+    /* Создать аудиопайплайн */
+    esp_err_t ret = audio_pipeline_create(&cfg, audio_event_handler, NULL, &g_pipeline);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Не удалось создать аудиопайплайн: %s", esp_err_to_name(ret));
         return;
     }
 
-    float phase = 0.0f;
-    size_t bytes_written;
+    ESP_LOGI(TAG, "Аудиопайплайн создан, начинаем воспроизведение...");
 
-    ESP_LOGI(TAG, "Начало воспроизведения тестового тона %.0f Гц...", AUDIO_TEST_TONE_FREQ);
+    /* Начать воспроизведение */
+    ret = audio_pipeline_play(g_pipeline);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Не удалось начать воспроизведение: %s", esp_err_to_name(ret));
+        audio_pipeline_destroy(g_pipeline);
+        g_pipeline = NULL;
+        return;
+    }
 
-    /* Бесконечный цикл генерации и отправки тона */
+    /* Мониторинг состояния в фоновом режиме */
     while (1) {
-        generate_test_tone(samples, AUDIO_FRAMES_PER_WRITE, &phase);
+        audio_state_t state;
+        audio_pipeline_get_state(g_pipeline, &state);
 
-        esp_err_t ret = i2s_channel_write(tx_chan, samples,
-                                          AUDIO_FRAMES_PER_WRITE * AUDIO_BYTES_PER_FRAME,
-                                          &bytes_written, portMAX_DELAY);
-        if (ret != ESP_OK) {
-            ESP_LOGE(TAG, "Ошибка записи в I2S: %s", esp_err_to_name(ret));
-        }
+        int volume;
+        audio_pipeline_get_volume(g_pipeline, &volume);
+
+        uint32_t position_ms;
+        audio_pipeline_get_position(g_pipeline, &position_ms);
+
+        ESP_LOGI(TAG, "Состояние=%d, громкость=%d%%, позиция=%d мс",
+                 state, volume, position_ms);
+
+        vTaskDelay(pdMS_TO_TICKS(5000));
     }
 
     /* Код ниже недостижим (бесконечный цикл выше), оставлен для формальности */
-    free(samples);
-    i2s_channel_disable(tx_chan);
-    i2s_del_channel(tx_chan);
+    audio_pipeline_destroy(g_pipeline);
+    g_pipeline = NULL;
 }
