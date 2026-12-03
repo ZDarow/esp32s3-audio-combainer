@@ -347,3 +347,12 @@
 - Проверено на ESP32-S3 DevKitC: Wi-Fi подключён (192.168.1.133), DLNA MediaRenderer инициализирован и запущен
 - Следующие подэтапы: HTTP сервер description.xml, SOAP управление (AVTransport, RenderingControl, ConnectionManager), DIDL-Lite метаданные, GENA события, интеграция с audio_pipeline
 - Изменённые файлы: components/dlna_renderer/ (создан), main/audio_player.c (добавлен include и вызов dlna_renderer_init/start), main/CMakeLists.txt (добавлена зависимость dlna_renderer), .kilo/docs/APPROVED_PLAN.md, .kilo/docs/WORK_LOG.md, .kilo/docs/P3_CHECKLIST.md (P3.1 и P3.2 частично отмечены)
+
+## [2026-12-03] Этап P3.2 — HTTP сервер описаний DLNA
+- Создан компонент components/dlna_renderer/src/dlna_http.c с HTTP сервером на порту 49152
+- Эндпоинт /description.xml — описание устройства (root device, MediaRenderer)
+- SCPD для AVTransport, RenderingControl, ConnectionManager
+- Эндпоинт /control — SOAP вызовы (SetAVTransportURI, Play, Pause, Stop, SetVolume, SetMute, GetVolume, GetMute, GetTransportInfo, GetPositionInfo, GetProtocolInfo, GetCurrentConnectionIDs)
+- Эндпоинт /event — GENA подписки
+- Проверено на ESP32-S3 DevKitC: HTTP сервер запущен на порту 49152, SSDP задача работает
+- Изменённые файлы: components/dlna_renderer/ (создан), main/audio_player.c (обновлён), main/CMakeLists.txt (обновлён), .kilo/docs/APPROVED_PLAN.md (обновлён), .kilo/docs/WORK_LOG.md (обновлён), .kilo/docs/P3_CHECKLIST.md (обновлён), .kilo/docs/P3_PLAN.md (создан)

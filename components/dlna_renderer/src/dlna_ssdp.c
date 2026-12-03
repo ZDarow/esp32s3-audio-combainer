@@ -21,6 +21,7 @@
 #include "lwip/netdb.h"
 
 #include "dlna_renderer.h"
+#include "dlna_http.h"
 
 static const char *TAG = "dlna_renderer";
 
@@ -39,6 +40,12 @@ static const char *TAG = "dlna_renderer";
 
 /* Статус рендерера */
 static bool s_renderer_running = false;
+
+/* Состояние воспроизведения (для SOAP ответов) */
+static int s_playback_state = 0;      /* 0=stopped, 1=playing, 2=paused */
+static int s_volume = 80;             /* Громкость 0..100 */
+static char s_current_url[256] = {0}; /* Текущий URL трека */
+static char s_current_title[128] = {0}; /* Текущее название трека */
 
 /* Задача SSDP */
 static TaskHandle_t s_ssdp_task = NULL;
@@ -232,8 +239,17 @@ esp_err_t dlna_renderer_start(void)
 
     s_renderer_running = true;
 
+    /* Запускаем HTTP сервер DLNA */
+    esp_err_t ret = dlna_http_server_start();
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Не удалось запустить HTTP сервер: %s", esp_err_to_name(ret));
+        s_renderer_running = false;
+        return ret;
+    }
+
     /* Запускаем задачу SSDP */
     if (xTaskCreate(ssdp_task, "ssdp_task", 8192, NULL, 5, &s_ssdp_task) != pdPASS) {
+        dlna_http_server_stop();
         s_renderer_running = false;
         return ESP_ERR_NO_MEM;
     }
@@ -247,6 +263,9 @@ esp_err_t dlna_renderer_stop(void)
     if (!s_renderer_running) {
         return ESP_ERR_INVALID_STATE;
     }
+
+    /* Останавливаем HTTP сервер DLNA */
+    dlna_http_server_stop();
 
     /* Сигнализируем задаче остановиться */
     xEventGroupSetBits(s_ssdp_event_group, SSDP_BIT_STOPPED);
@@ -283,5 +302,62 @@ esp_err_t dlna_renderer_get_status(bool *running)
         return ESP_ERR_INVALID_ARG;
     }
     *running = s_renderer_running;
+    return ESP_OK;
+}
+
+esp_err_t dlna_renderer_set_track(const char *url, const char *title)
+{
+    if (url == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    strncpy(s_current_url, url, sizeof(s_current_url) - 1);
+    s_current_url[sizeof(s_current_url) - 1] = '\0';
+    if (title) {
+        strncpy(s_current_title, title, sizeof(s_current_title) - 1);
+        s_current_title[sizeof(s_current_title) - 1] = '\0';
+    }
+    ESP_LOGI(TAG, "Set track: %s (%s)", s_current_url, s_current_title);
+    return ESP_OK;
+}
+
+esp_err_t dlna_renderer_play(void)
+{
+    s_playback_state = 1;
+    ESP_LOGI(TAG, "Play");
+    return ESP_OK;
+}
+
+esp_err_t dlna_renderer_pause(void)
+{
+    s_playback_state = 2;
+    ESP_LOGI(TAG, "Pause");
+    return ESP_OK;
+}
+
+esp_err_t dlna_renderer_set_volume(int volume)
+{
+    if (volume < 0 || volume > 100) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    s_volume = volume;
+    ESP_LOGI(TAG, "Set volume: %d", s_volume);
+    return ESP_OK;
+}
+
+esp_err_t dlna_renderer_get_volume(int *volume)
+{
+    if (volume == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *volume = s_volume;
+    return ESP_OK;
+}
+
+esp_err_t dlna_renderer_get_state(int *state)
+{
+    if (state == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *state = s_playback_state;
     return ESP_OK;
 }

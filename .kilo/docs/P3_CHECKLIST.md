@@ -12,10 +12,10 @@
 - [ ] Парсинг ответов, извлечение Location заголовка
 
 ## P3.3 — HTTP сервер описаний
-- [ ] HTTP сервер на порту 49152 (или динамический)
-- [ ] Эндпоинт /description.xml — описание устройства (root device, MediaRenderer)
-- [ ] SCPD для AVTransport, RenderingControl, ConnectionManager
-- [ ] Эндпоинты /control (SOAP) и /event (GENA подписки)
+- [x] HTTP сервер на порту 49152 (или динамический)
+- [x] Эндпоинт /description.xml — описание устройства (root device, MediaRenderer)
+- [x] SCPD для AVTransport, RenderingControl, ConnectionManager
+- [x] Эндпоинты /control (SOAP) и /event (GENA подписки)
 
 ## P3.4 — SOAP контрольные действия
 - [ ] AVTransport: SetAVTransportURI(url, DIDL-Lite) → audio_pipeline_set_track()

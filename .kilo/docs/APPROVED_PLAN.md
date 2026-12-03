@@ -67,16 +67,19 @@
 ---
 
 ### P3 — DLNA-рендерер
-**Статус:** not started
+**Статус:** in_progress
 
 | Подпункт | Описание | Статус |
 |----------|----------|--------|
-| P3.1 | SSDP обнаружение (UDP 1900), ответ на M-SEARCH | 📋 |
-| P3.2 | SOAP управление: AVTransport (Play, Pause, Stop, Seek) | 📋 |
-| P3.3 | SOAP управление: RenderingControl (SetVolume, SetMute) | 📋 |
-| P3.4 | SOAP управление: ConnectionManager (GetProtocolInfo) | 📋 |
-| P3.5 | DIDL-Lite метаданные, GENA события (LastChange) | 📋 |
-| P3.6 | Роль MediaRenderer (базовая), Control Point — опционально | 📋 |
+| P3.1 | SSDP обнаружение (UDP 1900), ответ на M-SEARCH | ✅ |
+| P3.2 | HTTP сервер описаний (description.xml, SCPD, /control, /event) | ✅ |
+| P3.3 | SOAP управление: AVTransport (Play, Pause, Stop, Seek) | 📋 |
+| P3.4 | SOAP управление: RenderingControl (SetVolume, SetMute, GetVolume, GetMute) | 📋 |
+| P3.5 | SOAP управление: ConnectionManager (GetProtocolInfo, GetCurrentConnectionIDs) | 📋 |
+| P3.6 | DIDL-Lite метаданные | 📋 |
+| P3.7 | GENA события (LastChange) | 📋 |
+| P3.8 | Интеграция с аудиопайплайном | 📋 |
+| P3.9 | Тестирование и отладка | 📋 |
 
 **Критерии завершения:** устройство обнаруживается в сети, управляется через DLNA-контроллер (BubbleUPnP и др.).
 
