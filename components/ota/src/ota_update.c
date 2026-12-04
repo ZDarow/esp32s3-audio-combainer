@@ -26,7 +26,8 @@ static int ota_get_active_slot(void)
     const esp_partition_t *running = esp_ota_get_running_partition();
     if (running == NULL) return -1;
 
-    if (strcmp(running->label, "ota_0") == 0) return 0;
+    /* factory эквивалентен ota_0 для начальной прошивки */
+    if (strcmp(running->label, "ota_0") == 0 || strcmp(running->label, "factory") == 0) return 0;
     if (strcmp(running->label, "ota_1") == 0) return 1;
     return -1;
 }
@@ -40,7 +41,12 @@ static int ota_get_target_slot(int active_slot)
 /* Получить partition по номеру слота. */
 static const esp_partition_t *ota_get_partition(int slot)
 {
-    if (slot == 0) return esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, NULL);
+    if (slot == 0) {
+        /* Сначала пробуем ota_0, потом factory (начальная прошивка) */
+        const esp_partition_t *p = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, NULL);
+        if (p != NULL) return p;
+        return esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_FACTORY, NULL);
+    }
     if (slot == 1) return esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, NULL);
     return NULL;
 }

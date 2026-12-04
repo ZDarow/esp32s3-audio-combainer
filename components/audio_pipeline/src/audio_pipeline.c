@@ -984,13 +984,12 @@ static void decoder_task(void *pvParameters)
 
     ESP_LOGI(TAG, "Декодер задача запущена, размер кадра=%d байт", write_size);
 
-    float volume_gain = (float)pl->cfg.volume / 100.0f;
-
     while (1) {
         xSemaphoreTake(pl->state_mutex, portMAX_DELAY);
         bool should_stop = pl->stop_requested;
         bool should_pause = pl->pause_requested;
         bool play_req = pl->play_requested;
+        int current_volume = pl->cfg.volume;
         xSemaphoreGive(pl->state_mutex);
 
         if (should_stop) {
@@ -1002,6 +1001,9 @@ static void decoder_task(void *pvParameters)
             vTaskDelay(pdMS_TO_TICKS(100));
             continue;
         }
+
+        /* Пересчитывать gain при каждой итерации — громкость может меняться через веб-UI */
+        float volume_gain = (float)current_volume / 100.0f;
 
         /* Прочитать данные из буфера */
         size_t read = ring_buffer_read(pl->rb, (uint8_t *)samples, write_size, 1000);

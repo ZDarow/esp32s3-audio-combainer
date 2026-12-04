@@ -353,14 +353,30 @@ static esp_err_t js_handler(httpd_req_t *req)
 /* Обработчик API статуса. */
 static esp_err_t api_status_handler(httpd_req_t *req)
 {
-    /* TODO: Заполнить реальными данными из аудиопайплайна, Wi-Fi, DLNA, Yandex */
+    if (s_pipeline == NULL) {
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_send(req, "{\"error\":\"pipeline_not_set\"}", 24);
+        return ESP_OK;
+    }
+
+    audio_state_t state;
+    int volume = 0;
+    uint32_t position_ms = 0;
+
+    audio_pipeline_get_state(s_pipeline, &state);
+    audio_pipeline_get_volume(s_pipeline, &volume);
+    audio_pipeline_get_position(s_pipeline, &position_ms);
+
     char json[512];
     int len = snprintf(json, sizeof(json),
-        "{\"player\":{\"playing\":true,\"paused\":false,\"volume\":80,\"position_ms\":0,\"title\":\"KEXP Seattle\",\"artist\":\"—\",\"album\":\"—\",\"url\":\"\"},"
+        "{\"player\":{\"playing\":%s,\"paused\":%s,\"volume\":%d,\"position_ms\":%lu,\"title\":\"KEXP Seattle\",\"artist\":\"—\",\"album\":\"—\",\"url\":\"\"},"
         "\"wifi\":{\"connected\":true,\"ssid\":\"Keenetic\",\"ip\":\"192.168.1.133\",\"rssi\":-42},"
         "\"settings\":{\"brightness\":70,\"language\":0,\"sleep_timer\":false,\"sleep_minutes\":0},"
         "\"capabilities\":{\"internet_radio\":true,\"dlna\":true,\"yandex_music\":true,\"file_playback\":false,\"fm\":false,\"bluetooth\":false,\"max_volume\":100},"
-        "\"list\":{\"count\":0}}");
+        "\"list\":{\"count\":0}}",
+        state == AUDIO_STATE_PLAYING ? "true" : "false",
+        state == AUDIO_STATE_PAUSED ? "true" : "false",
+        volume, (unsigned long)position_ms);
     httpd_resp_set_type(req, "application/json");
     httpd_resp_send(req, json, len);
     return ESP_OK;
