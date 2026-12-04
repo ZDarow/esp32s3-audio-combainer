@@ -31,6 +31,7 @@
 #include <driver/i2s_std.h>
 #include "audio_pipeline.h"
 #include "radio_prebuffer.h"
+#include "minimp3.h"
 
 static const char *TAG = "audio_pipeline";
 
@@ -106,6 +107,12 @@ typedef struct {
     int            bits_per_sample;    /**< Битность сэмпла */
     int            bitrate;            /**< Битрейт (кбит/с) */
     bool           initialized;        /**< Флаг инициализации */
+
+    /* MP3 декодер (minimp3) */
+    mp3dec_t       mp3dec;             /**< Декодер minimp3 */
+    uint8_t       *mp3_buf;            /**< Буфер для накопления MP3 данных */
+    size_t         mp3_buf_len;        /**< Текущая длина данных в буфере */
+    size_t         mp3_buf_size;       /**< Размер буфера */
 } decoder_state_t;
 
 /* Основная структура пайплайна */
@@ -282,6 +289,11 @@ static void ring_buffer_clear(ring_buffer_t *rb)
     while (xSemaphoreTake(rb->data_sem, 0) == pdTRUE) {}
     xSemaphoreGive(rb->mutex);
 }
+
+/* Размер MP3 заголовка */
+#define HDR_SIZE 4
+/* Максимальное количество каналов в MP3 */
+#define MINIMP3_MAX_CHANNELS 2
 
 /* ============================================================================
  * ICY метаданные (интернет-радио)
@@ -481,12 +493,45 @@ static esp_err_t decoder_init(decoder_state_t *dec, audio_format_t format,
     dec->bitrate = 0;
     dec->initialized = true;
 
+    /* Инициализировать minimp3 для MP3 формата */
+    if (format == AUDIO_FORMAT_MP3) {
+        mp3dec_init(&dec->mp3dec);
+        dec->mp3_buf_size = 8192;
+        dec->mp3_buf = calloc(1, dec->mp3_buf_size);
+        if (dec->mp3_buf == NULL) {
+            ESP_LOGE(TAG, "Не удалось выделить буфер для MP3 декодера");
+            dec->mp3_buf_size = 0;
+            dec->mp3_buf = NULL;
+            return ESP_ERR_NO_MEM;
+        }
+        dec->mp3_buf_len = 0;
+        ESP_LOGI(TAG, "MP3 декодер (minimp3) инициализирован: %d Гц, %d каналов",
+                 sample_rate, channels);
+    } else {
+        dec->mp3_buf = NULL;
+        dec->mp3_buf_len = 0;
+        dec->mp3_buf_size = 0;
+    }
+
     ESP_LOGI(TAG, "Декодер инициализирован: формат=%d, %d Гц, %d каналов, %d бит",
              format, sample_rate, channels, bits_per_sample);
     return ESP_OK;
 }
 
-/* Декодировать фрейм данных (заглушка - для WAV/PCM передаём как есть) */
+/* Уничтожить декодер и освободить ресурсы */
+static void decoder_destroy(decoder_state_t *dec)
+{
+    if (dec == NULL) return;
+    if (dec->mp3_buf != NULL) {
+        free(dec->mp3_buf);
+        dec->mp3_buf = NULL;
+    }
+    dec->mp3_buf_len = 0;
+    dec->mp3_buf_size = 0;
+    dec->initialized = false;
+}
+
+/* Декодировать фрейм данных */
 static size_t decoder_decode(decoder_state_t *dec, const uint8_t *in_data,
                               size_t in_size, int16_t *out_data, size_t out_capacity)
 {
@@ -501,8 +546,71 @@ static size_t decoder_decode(decoder_state_t *dec, const uint8_t *in_data,
         return samples * sizeof(int16_t);
     }
 
-    /* Для сжатых форматов (MP3, AAC, FLAC, Ogg) требуется внешний декодер */
-    /* Здесь будет интеграция с ESP-ADF декодерами или другими библиотеками */
+    /* Для MP3 используем minimp3 декодер */
+    if (dec->format == AUDIO_FORMAT_MP3) {
+        if (dec->mp3_buf == NULL || dec->mp3_buf_size == 0) {
+            ESP_LOGE(TAG, "MP3 буфер не выделен");
+            return 0;
+        }
+
+        /* Скопировать входящие данные в буфер накопления */
+        size_t free_space = dec->mp3_buf_size - dec->mp3_buf_len;
+        size_t copy_size = in_size < free_space ? in_size : free_space;
+        memcpy(dec->mp3_buf + dec->mp3_buf_len, in_data, copy_size);
+        dec->mp3_buf_len += copy_size;
+
+        /* Если буфер заполнился полностью, сдвинуть данные в начало */
+        if (dec->mp3_buf_len >= dec->mp3_buf_size) {
+            memmove(dec->mp3_buf, dec->mp3_buf, dec->mp3_buf_len);
+        }
+
+        mp3d_sample_t pcm[MINIMP3_MAX_SAMPLES_PER_FRAME * MINIMP3_MAX_CHANNELS];
+        mp3dec_frame_info_t info;
+        size_t total_out = 0;
+        size_t consumed = 0;
+
+        /* Пытаться декодировать фреймы пока есть данные */
+        while (dec->mp3_buf_len - consumed >= HDR_SIZE) {
+            int samples = mp3dec_decode_frame(&dec->mp3dec,
+                                               dec->mp3_buf + consumed,
+                                               dec->mp3_buf_len - consumed,
+                                               pcm, &info);
+            if (samples <= 0) {
+                /* Не удалось декодировать фрейм, возможно неполный */
+                if (consumed == 0) {
+                    /* Пропустить один байт и попытаться найти синхронизацию */
+                    consumed++;
+                    continue;
+                } else {
+                    break;
+                }
+            }
+
+            /* Скопировать декодированные PCM сэмплы в выходной буфер */
+            size_t pcm_bytes = samples * info.channels * sizeof(int16_t);
+            size_t remaining_out = out_capacity - total_out;
+            if (pcm_bytes > remaining_out) pcm_bytes = remaining_out;
+            memcpy(out_data + total_out / sizeof(int16_t), pcm, pcm_bytes);
+            total_out += pcm_bytes;
+
+            consumed += info.frame_bytes;
+            dec->sample_rate = info.hz;
+            dec->channels = info.channels;
+            dec->bitrate = info.bitrate_kbps;
+
+            if (total_out >= out_capacity) break;
+        }
+
+        /* Сдвинуть неиспользованные данные в начало буфера */
+        if (consumed > 0) {
+            memmove(dec->mp3_buf, dec->mp3_buf + consumed, dec->mp3_buf_len - consumed);
+            dec->mp3_buf_len -= consumed;
+        }
+
+        return total_out;
+    }
+
+    /* Для сжатых форматов (AAC, FLAC, Ogg) требуется внешний декодер */
     ESP_LOGW(TAG, "Декодер для формата %d ещё не реализован, данные пропускаются", dec->format);
     return 0;
 }
@@ -1026,6 +1134,7 @@ esp_err_t audio_pipeline_create(const audio_pipeline_cfg_t *cfg,
     esp_err_t dec_ret = decoder_init(pl->decoder, format, cfg->sample_rate,
                                   cfg->channels, cfg->bits_per_sample);
     if (dec_ret != ESP_OK) {
+        decoder_destroy(pl->decoder);
         free(pl->decoder);
         ring_buffer_destroy(pl->rb);
         vSemaphoreDelete(pl->state_mutex);
@@ -1040,6 +1149,7 @@ esp_err_t audio_pipeline_create(const audio_pipeline_cfg_t *cfg,
     ret = i2s_new_channel(&chan_cfg, &pl->i2s_chan, NULL);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Не удалось создать I2S канал: %s", esp_err_to_name(ret));
+        decoder_destroy(pl->decoder);
         free(pl->decoder);
         ring_buffer_destroy(pl->rb);
         vSemaphoreDelete(pl->state_mutex);
@@ -1077,6 +1187,7 @@ esp_err_t audio_pipeline_create(const audio_pipeline_cfg_t *cfg,
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Не удалось инициализировать I2S: %s", esp_err_to_name(ret));
         i2s_del_channel(pl->i2s_chan);
+        decoder_destroy(pl->decoder);
         free(pl->decoder);
         ring_buffer_destroy(pl->rb);
         vSemaphoreDelete(pl->state_mutex);
@@ -1090,6 +1201,7 @@ esp_err_t audio_pipeline_create(const audio_pipeline_cfg_t *cfg,
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Не удалось включить I2S канал: %s", esp_err_to_name(ret));
         i2s_del_channel(pl->i2s_chan);
+        decoder_destroy(pl->decoder);
         free(pl->decoder);
         ring_buffer_destroy(pl->rb);
         vSemaphoreDelete(pl->state_mutex);
@@ -1140,6 +1252,7 @@ esp_err_t audio_pipeline_destroy(void *pipeline)
     }
 
     /* Освободить ресурсы */
+    if (pl->decoder) decoder_destroy(pl->decoder);
     if (pl->decoder) free(pl->decoder);
     if (pl->rb) ring_buffer_destroy(pl->rb);
     if (pl->state_mutex) vSemaphoreDelete(pl->state_mutex);
