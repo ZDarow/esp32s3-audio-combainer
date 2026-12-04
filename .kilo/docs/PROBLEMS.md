@@ -71,3 +71,4 @@
 | 38 | Переменная `ip` в `app_main` не инициализировалась (локальная в `wifi_connect_and_wait`) | Объявлена `esp_ip4_addr_t ip = {0}` в `app_main` перед вызовом `wifi_connect_and_wait` | Исправлено |
 | 39 | Функция `web_server_task` определена но не используется (мёртвый код) | Удалена из `audio_player.c` (запуск веб-сервера теперь синхронный в `app_main`) | Исправлено |
 | 40 | `yandex_play_station` и `yandex_stop_playback` определены но не используются | Оставлены как статические функции для будущей интеграции с веб-UI | В работе |
+| 41 | Wildcard URI /api/command/set_volume/* не匹配 в ESP-IDF httpd (404 Not Found) | Заменено на query parameter: /api/command/set_volume?vol=X, URI без wildcard, парсинг через httpd_query_key_value | Исправлено: все endpoints работают, включая set_volume?vol=50 |

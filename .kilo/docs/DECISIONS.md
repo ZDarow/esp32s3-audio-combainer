@@ -65,3 +65,4 @@
 | D37 | DLNA `ctrl_port=32769`, веб-сервер `ctrl_port=32768` (по умолчанию) | Оба httpd сервера использовали одинаковый UDP ctrl порт, второй не мог создать сокет. Разделение портов устраняет конфликт |
 | D38 | DLNA инициализация перенесена из `audio_player_create` (всегда) в `app_main` (только после Wi-Fi) | DLNA раньше запускался без сети, занимал сокеты и память, мешая веб-серверу |
 | D39 | `config.max_uri_handlers=8` в веб-сервере (was 4) | 8 URI обработчиков не помещались в лимит 4, вызывая `ESP_ERR_HTTPD_HANDLERS_FULL` |
+| D40 | Query parameter вместо wildcard URI для set_volume: `/api/command/set_volume?vol=X` | Wildcard `*` в httpd URI не匹配 в ESP-IDF v5.5.6 (404 Not Found). Query parameter надёжнее, парсится через `httpd_query_key_value` |

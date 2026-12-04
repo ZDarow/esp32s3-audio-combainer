@@ -433,9 +433,17 @@
 - Причина 2: Оба httpd сервера (веб-порт 80, DLNA-порт 49152) использовали одинаковый ctrl_port=32768 → DLNA получил ctrl_port=32769
 - Причина 3: max_uri_handlers=4 было недостаточно для 8 URI обработчиков → увеличено до 8
 - Причина 4: LWIP_MAX_SOCKETS=10 по умолчанию недостаточно для одновременной работы веб-сервера + DLNA + аудиопоток → установлено 20 в sdkconfig.defaults
+- Причина 5: wildcard URI /api/command/set_volume/* не匹配 в ESP-IDF httpd → заменено на query parameter /api/command/set_volume?vol=X
 - Добавлены оптимизации памяти из анализа jradio: LWIP_IPV6=n, MBEDTLS_EXTERNAL_MEM_ALLOC=y, MBEDTLS_DYNAMIC_BUFFER=n
-- Веб-сервер: HTTP сервер запущен на порту 80, 8 URI обработчиков, свободная куча 262 KB после всех компонентов
+- Веб-сервер: HTTP сервер запущен на порту 80, все 10 endpoints протестированы и работают:
+  * GET / — HTML страница (1499 байт)
+  * GET /api/status — JSON состояние игрока, Wi-Fi, настройки
+  * POST /api/command/play — {"ok":true}
+  * POST /api/command/pause — {"ok":true}
+  * POST /api/command/stop — {"ok":true}
+  * POST /api/command/set_volume?vol=X — {"ok":true}
+  * GET /static/css/style.css — CSS (1001 байт)
+  * GET /static/js/app.js — JS (1754 байт)
 - DLNA: HTTP сервер на порту 49152, SSDP на порту 1900, запущены одновременно с веб-сервером
-- Изменённые файлы: main/audio_player.c (перенос DLNA, вывод кучи, ws_server_start синхронно), components/web_server/src/web_socket.c (max_uri_handlers=8), components/dlna_renderer/src/dlna_http.c (ctrl_port=32769), sdkconfig.defaults (LWIP_MAX_SOCKETS=20, LWIP_IPV6=n, MBEDTLS_EXTERNAL_MEM_ALLOC=y, MBEDTLS_DYNAMIC_BUFFER=n, ESP32S3_SPIRAM_RESERVE_DEFAULT=32768)
-- Удалён локальный sdkconfig (переопределял sdkconfig.defaults)
+- Изменённые файлы: main/audio_player.c (перенос DLNA, вывод кучи, ws_server_start синхронно), components/web_server/src/web_socket.c (query parameter вместо wildcard, max_uri_handlers=8, парсинг vol), components/dlna_renderer/src/dlna_http.c (ctrl_port=32769), sdkconfig.defaults (LWIP_MAX_SOCKETS=20, LWIP_IPV6=n, MBEDTLS_EXTERNAL_MEM_ALLOC=y, MBEDTLS_DYNAMIC_BUFFER=n, ESP32S3_SPIRAM_RESERVE_DEFAULT=32768)
 - Прошивка загружена на устройство (/dev/ttyACM0), полная erase_flash + write_flash
