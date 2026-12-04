@@ -298,7 +298,7 @@ static const char app_js[] =
     "  const vol = e.target.value;\n"
     "  document.getElementById('volume-val').textContent = vol;\n"
     "  try {\n"
-    "    await fetch('/api/command/set_volume/' + vol, { method: 'POST' });\n"
+    "    await fetch('/api/command/set_volume?vol=' + vol, { method: 'POST' });\n"
     "  } catch (e) { console.error('Ошибка громкости:', e); }\n"
     "});\n"
     "\n"
@@ -352,7 +352,17 @@ static esp_err_t api_status_handler(httpd_req_t *req)
 /* Обработчик API команд. */
 static esp_err_t api_command_handler(httpd_req_t *req)
 {
-    /* TODO: Обработать команды play/pause/stop/set_volume/X */
+    /* TODO: Обработать команды play/pause/stop/set_volume?vol=X */
+    char query_buf[64] = {0};
+    size_t query_len = httpd_req_get_url_query_len(req) + 1;
+    if (query_len > 1 && query_len <= sizeof(query_buf)) {
+        if (httpd_req_get_url_query_str(req, query_buf, sizeof(query_buf)) == ESP_OK) {
+            char vol_param[8] = {0};
+            if (httpd_query_key_value(query_buf, "vol", vol_param, sizeof(vol_param)) == ESP_OK) {
+                ESP_LOGI(TAG, "Установка громкости: %s", vol_param);
+            }
+        }
+    }
     httpd_resp_set_type(req, "application/json");
     httpd_resp_send(req, "{\"ok\":true}", 10);
     return ESP_OK;
@@ -367,7 +377,7 @@ static const httpd_uri_t uri_handlers[] = {
     { .uri = "/api/command/play", .method = HTTP_POST, .handler = api_command_handler, .user_ctx = NULL },
     { .uri = "/api/command/pause", .method = HTTP_POST, .handler = api_command_handler, .user_ctx = NULL },
     { .uri = "/api/command/stop", .method = HTTP_POST, .handler = api_command_handler, .user_ctx = NULL },
-    { .uri = "/api/command/set_volume/", .method = HTTP_POST, .handler = api_command_handler, .user_ctx = NULL },
+    { .uri = "/api/command/set_volume", .method = HTTP_POST, .handler = api_command_handler, .user_ctx = NULL },
 };
 
 esp_err_t ws_server_start(void)
