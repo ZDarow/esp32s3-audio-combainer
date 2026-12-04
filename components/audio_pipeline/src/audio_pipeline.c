@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <inttypes.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/semphr.h>
@@ -869,7 +870,7 @@ static void http_stream_task(void *pvParameters)
                     delay_ms = RECONNECT_MAX_DELAY_MS;
                 }
                 pipeline_send_event(pl, AUDIO_EVENT_STREAM_RECONNECTING, NULL, 0);
-                ESP_LOGI(TAG, "Переподключение попытка %d/%d через %d мс",
+                ESP_LOGI(TAG, "Reconnect attempt %" PRIu32 "/%" PRIu32 " in %" PRIu32 " ms",
                          pl->reconnect_count, MAX_RECONNECT_ATTEMPTS, delay_ms);
                 vTaskDelay(pdMS_TO_TICKS(delay_ms));
                 continue;

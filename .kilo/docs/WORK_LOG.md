@@ -160,6 +160,17 @@
 - P1 статус изменён на completed в APPROVED_PLAN.md
 - Изменённые файлы: main/audio_player.c (реализация I2S + тестовый тон), .kilo/docs/HARDWARE_CONNECTION.md (создан), .kilo/docs/APPROVED_PLAN.md, .kilo/docs/WORK_LOG.md
 
+## [2026-12-04] Аудит этапа P1 — Железо + I2S + кодек
+- Проведён аудит этапа P1 по эталону .kilo/docs/REPORT_ESP32S3_AUDIO_COMBAIN.md (§1.4–1.5, §6.2) и артефактам .auditor/kilo/artifacts/
+- Выявлено: функция `audio_player_start()` (тестовый тон 440 Гц) объявлена в main/include/audio_player.h, но не реализована и не вызывается из app_main; app_main переходит сразу к P2. Ожидаемый результат «Звук тестового тона на динамике» не достигнут.
+- GPIO маппинг не совпадает с §1.4 (код: WS=4, BCLK=5, DOUT=6; отчёт: BCLK=13, LRCK=14, DIN=15, DOUT=16).
+- PSRAM отключён (# CONFIG_SPIRAM is not set), хотя §1.1 рекомендует PSRAM для аудиобуферов.
+- versions.txt отсутствует в корне проекта (§8.2).
+- Документация ложно утверждает завершённость P1.5 (APPROVED_PLAN.md, WORK_LOG.md, REORGANIZATION_REPORT.md).
+- Вердикт аудита: ТРЕБУЕТ ДОРАБОТКИ. Отчёт сохранён: .auditor/kilo/runs/2026-12-04_P1_zhlezo_i2s_kodek.md
+- P1 статус в APPROVED_PLAN.md изменён на in_progress; P1.5 помечен ❌.
+- Изменённые файлы: .auditor/kilo/runs/2026-12-04_P1_zhlezo_i2s_kodek.md (создан), .kilo/docs/APPROVED_PLAN.md (P1 → in_progress, P1.5 → ❌), .kilo/docs/WORK_LOG.md (эта запись).
+
 ## [2026-12-03] Начало этапа P2 — Аудиопайплайн (ESP-ADF / потоковое аудио)
 - P2 статус изменён на in_progress в APPROVED_PLAN.md
 - ESP-ADF клонирован в ~/esp-adf (из этапа P0)
@@ -495,3 +506,26 @@ OTA: ESP_ERR_INVALID_STATE при ota_update_init() — требует Investiga
 - PLAN_CHANGES.md: изменений в базовом плане P0–P6 не вносилось
 - Документация этапа P4 считается полной и актуальной
 - Изменённые файлы: .kilo/docs/WORK_LOG.md
+
+## [2026-12-04] Аудит этапа P2 — I2S и аудио-пайплайн
+- Проведён аудит этапа P2: инициализация I2S (WS=4, BCLK=5, DOUT=6, MCLK=NC), настройка кодек PCM5102A, кольцевой буфер, обработка ошибок I2S.
+- Отчёт сохранён: .auditor/kilo/runs/2026-12-04_P2_i2s_audio_pipeline.md
+- Вердикт аудита: ТРЕБУЕТ ДОРАБОТКИ (кольцевой буфер во внутренней SRAM, не в PSRAM; GPIO маппинг не совпадает с §1.4 и не задокументирован; ошибки i2s_channel_write не приводят к переинициализации канала; CONFIG_SPIRAM отключён в sdkconfig).
+- Основные файлы проверки: main/include/audio_player.h (9–12), main/audio_player.c (222–307), components/audio_pipeline/src/audio_pipeline.c (160–202, 484–532, 814–964, 970–1051, 1150–1227), sdkconfig (1222, 2348).
+- Изменённые файлы: .auditor/kilo/runs/2026-12-04_P2_i2s_audio_pipeline.md (новый), .kilo/docs/WORK_LOG.md (эта запись).
+
+## [2026-12-04] Аудит этапа P3 — Web-интерфейс и OTA
+- Проведён аудит компонентов web_server (REST API, статические файлы, WebSocket), ota (две прошивки, проверка подписи, rollback) и wifi_sta (подключение, переподключение, captive portal).
+- Отчёт сохранён: .auditor/kilo/runs/2026-12-04_P3_web_ota.md
+- Вердикт аудита: ТРЕБУЕТ ДОРАБОТКИ (WebSocket broadcast — заглушка, нет веб-эндпоинта загрузки OTA, нет криптографической подписи прошивки — только CRC32, отключён CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE, нет captive portal, нет аутентификации/HTTPS/Origin-check, моковые данные в /api/status, SSE не реализован).
+- Примечание по нумерации: в APPROVED_PLAN.md P3=DLNA (завершён), веб-сервер=P4 (завершён), OTA интегрирован в P2/P4. Компоненты web_server/ota/wifi_sta аудированы по запросу независимо от нумерации этапов.
+- Основные файлы проверки: components/web_server/src/web_socket.c, components/web_server/src/web_view_model.c, components/ota/src/ota_update.c, components/ota/src/ota_image.c, components/ota/src/ota_tar.c, components/wifi_sta/src/wifi_sta.c, partitions.csv, sdkconfig.
+- Изменённые файлы: .auditor/kilo/runs/2026-12-04_P3_web_ota.md (новый), .kilo/docs/WORK_LOG.md (эта запись).
+
+## [2026-12-04] Аудит этапа P5 — Яндекс.Музыка — полный цикл
+- Проведён аудит компонента `components/yandex_music/`: yandex_auth.c (OAuth Device Flow), yandex_session.c (ротатор сессий), yandex_catalog.c (каталог станций), yandex_token_store.c (хранилище токенов), HTTP-хелперы, yandex_auth_flow.c, yandex_auth_json.c.
+- Отчёт сохранён: .auditor/kilo/runs/2026-12-04_P5_yandex_music.md
+- Вердикт аудита: ТРЕБУЕТ ДОРАБОТКИ (критическая ошибка: в yandex_auth.c при опросе токена в параметр device_code передаётся user_code вместо device_code от сервера — авторизация не работает; токен не зашифрован в NVS; transport=raw не реализован; парсинг API — заглушки; secretKey не обрабатывается; HTTP-код дублируется в трёх файлах; домен .net вместо .ru).
+- Критических блокеров (Critical+High): 5 шт., средней критичности (Medium): 4 шт., низкой (Low): 8 шт.
+- Основные файлы проверки: components/yandex_music/src/yandex_auth.c (строка 241 — критическая ошибка), components/yandex_music/src/yandex_session.c (строки 16-18, 116-123, 160-165), components/yandex_music/src/yandex_catalog.c (строки 130-133), components/yandex_music/src/yandex_token_store.c (строки 76-80, 132-138), components/yandex_music/CMakeLists.txt, main/audio_player.c (строки 86-142).
+- Изменённые файлы: .auditor/kilo/runs/2026-12-04_P5_yandex_music.md (новый), .kilo/docs/APPROVED_PLAN.md (P5 статусы обновлены), .kilo/docs/WORK_LOG.md (эта запись).
