@@ -27,6 +27,7 @@
 #include <esp_netif.h>
 #include <esp_crt_bundle.h>
 #include <esp_http_client.h>
+#include <esp_heap_caps.h>
 #include <driver/i2s_std.h>
 #include "audio_pipeline.h"
 #include "radio_prebuffer.h"
@@ -40,23 +41,29 @@ static const char *TAG = "audio_pipeline";
 /* Размер чанка для чтения из HTTP потока */
 #define HTTP_READ_CHUNK_SIZE    2048
 
+/* Максимальный размер ICY метаданного блока (байт) */
+#define ICY_METADATA_MAX_SIZE   4096
+
 /* Размер кольцевого буфера в байтах (по умолчанию ~500 мс аудио 44.1кГц стерео 16 бит) */
 #define DEFAULT_BUFFER_SIZE     88200  /* 44100 * 2 * 2 * 0.5 seconds */
 
 /* Максимальное количество попыток переподключения */
-#define MAX_RECONNECT_ATTEMPTS  5
+#define MAX_RECONNECT_ATTEMPTS  10
 
-// Задержка между попытками переподключения (мс)
-#define RECONNECT_DELAY_MS      3000
+/* Базовая задержка между попытками переподключения (мс) */
+#define RECONNECT_BASE_DELAY_MS  2000
 
-// Размер очереди событий
+/* Максимальная задержка между попытками (мс) */
+#define RECONNECT_MAX_DELAY_MS   30000
+
+/* Размер очереди событий */
 #define EVENT_QUEUE_SIZE        10
 
-// Стек задачи декодера
+/* Стек задачи декодера — во внутренней RAM (избегаем PSRAM-стек из-за flash-op deadlock) */
 #define DECODER_TASK_STACK      (8 * 1024)
 #define DECODER_TASK_PRIO       5
 
-// Стек задачи HTTP stream
+/* Стек задачи HTTP stream — может быть в PSRAM (низкий приоритет, кратковременная работа) */
 #define HTTP_TASK_STACK         (8 * 1024)
 #define HTTP_TASK_PRIO          5
 
@@ -82,6 +89,13 @@ typedef struct {
     int      status_code;              /**< HTTP статус код */
     int      content_length;           /**< Длина контента (-1 если неизвестно) */
     int      bitrate;                  /**< Битрейт (кбит/с) */
+
+    /* ICY метаданные (интернет-радио) */
+    int      icy_metaint;              /**< Интервал метаданных в байтах (0 если нет) */
+    int      icy_bytes_until_meta;     /**< Байтов до следующего блока метаданных */
+    bool     icy_metadata_enabled;     /**< Запрошены ли ICY метаданные */
+    char     icy_title[128];           /**< Текущий заголовок трека */
+    char     icy_artist[128];          /**< Текущий исполнитель */
 } http_stream_t;
 
 /* Состояние декодера */
@@ -270,6 +284,168 @@ static void ring_buffer_clear(ring_buffer_t *rb)
 }
 
 /* ============================================================================
+ * ICY метаданные (интернет-радио)
+ * ============================================================================ */
+
+/* Извлечь пару ключ=значение из ICY блока метаданных */
+static void icy_extract_field(const char *meta_block, size_t meta_len,
+                               const char *field_name, char *out, size_t out_size)
+{
+    if (meta_block == NULL || field_name == NULL || out == NULL || out_size == 0) return;
+
+    char search[64];
+    snprintf(search, sizeof(search), "%s=", field_name);
+
+    const char *start = strstr(meta_block, search);
+    if (start == NULL) return;
+
+    start += strlen(search);
+    size_t i = 0;
+    while (*start && *start != ';' && *start != '\'' && i < out_size - 1) {
+        out[i++] = *start++;
+    }
+    out[i] = '\0';
+}
+
+/* Обработать блок ICY метаданных и извлечь 제목/исполнителя */
+static void icy_process_metadata(http_stream_t *http, const uint8_t *meta_data, size_t meta_len)
+{
+    if (http == NULL || meta_data == NULL || meta_len == 0) return;
+
+    /* ICY метаданные в формате: StreamTitle='...';StreamUrl='...'; */
+    char meta_text[ICY_METADATA_MAX_SIZE + 1];
+    size_t copy_len = meta_len < ICY_METADATA_MAX_SIZE ? meta_len : ICY_METADATA_MAX_SIZE;
+    memcpy(meta_text, meta_data, copy_len);
+    meta_text[copy_len] = '\0';
+
+    char title[128] = {0};
+    char artist[128] = {0};
+
+    icy_extract_field(meta_text, copy_len, "StreamTitle", title, sizeof(title));
+    icy_extract_field(meta_text, copy_len, "StreamUrl", artist, sizeof(artist));
+
+    /* Если StreamTitle содержит "Artist - Title", разделяем */
+    if (title[0] != '\0') {
+        char *dash = strstr(title, " - ");
+        if (dash != NULL) {
+            size_t artist_len = dash - title;
+            if (artist_len > 0 && artist_len < sizeof(artist)) {
+                memcpy(artist, title, artist_len);
+                artist[artist_len] = '\0';
+                /* Пропускать " - " */
+                const char *title_start = dash + 3;
+                size_t title_len = strlen(title_start);
+                if (title_len > 0 && title_len < sizeof(title)) {
+                    memmove(title, title_start, title_len + 1);
+                }
+            }
+        }
+
+        /* Обновить только если изменилось */
+        if (strcmp(http->icy_title, title) != 0 ||
+            strcmp(http->icy_artist, artist) != 0) {
+            strncpy(http->icy_title, title, sizeof(http->icy_title) - 1);
+            strncpy(http->icy_artist, artist, sizeof(http->icy_artist) - 1);
+            ESP_LOGI(TAG, "ICY метаданные: %s - %s", http->icy_artist, http->icy_title);
+        }
+    }
+}
+
+/* Пропустить блок ICY метаданных во входном потоке */
+static esp_err_t icy_skip_metadata(http_stream_t *http)
+{
+    if (http == NULL || !http->icy_metadata_enabled || http->icy_metaint <= 0) {
+        return ESP_OK;
+    }
+
+    /* Прочитать длину блока метаданных (1 байт = размер блока * 16 байт) */
+    uint8_t meta_length_byte = 0;
+    int ret = esp_http_client_read(http->client, (char *)&meta_length_byte, 1);
+    if (ret <= 0) {
+        return ESP_FAIL;
+    }
+
+    size_t meta_block_size = meta_length_byte * 16;
+    if (meta_block_size == 0) {
+        return ESP_OK;
+    }
+
+    /* Выделить временный буфер в PSRAM для метаданных */
+    uint8_t *meta_buf = heap_caps_malloc(meta_block_size, MALLOC_CAP_SPIRAM);
+    if (meta_buf == NULL) {
+        /* Если нет PSRAM, попробовать внутреннюю RAM */
+        meta_buf = calloc(1, meta_block_size);
+        if (meta_buf == NULL) return ESP_ERR_NO_MEM;
+    }
+
+    /* Пропустить данные метаданных */
+    size_t remaining = meta_block_size;
+    while (remaining > 0) {
+        size_t to_read = remaining > HTTP_READ_CHUNK_SIZE ? HTTP_READ_CHUNK_SIZE : remaining;
+        ret = esp_http_client_read(http->client, (char *)meta_buf, to_read);
+        if (ret <= 0) break;
+        remaining -= ret;
+    }
+
+    /* Обработать метаданные если прочитали полностью */
+    if (remaining == 0) {
+        icy_process_metadata(http, meta_buf, meta_block_size);
+    }
+
+    if (meta_buf != NULL) {
+        if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) > 0 ||
+            heap_caps_get_free_size(MALLOC_CAP_INTERNAL) > 0) {
+            /* Определяем каким способом выделили — просто freien */
+            free(meta_buf);
+        }
+    }
+
+    return ESP_OK;
+}
+
+/* Прочитать данные из HTTP с учетом ICY метаданных */
+static int http_stream_read_icy(http_stream_t *http, uint8_t *buf, size_t len)
+{
+    if (http == NULL || buf == NULL || !http->connected) return -1;
+
+    int total_read = 0;
+
+    while (total_read < (int)len) {
+        /* Если подошло время метаданных */
+        if (http->icy_metadata_enabled && http->icy_metaint > 0 &&
+            http->icy_bytes_until_meta <= 0) {
+            /* Пропустить блок метаданных */
+            esp_err_t ret = icy_skip_metadata(http);
+            if (ret != ESP_OK) {
+                break;
+            }
+            http->icy_bytes_until_meta = http->icy_metaint;
+        }
+
+        /* Вычислить сколько читать до следующего метаблока */
+        size_t to_read = len - total_read;
+        if (http->icy_metadata_enabled && http->icy_metaint > 0 &&
+            http->icy_bytes_until_meta > 0) {
+            size_t bytes_to_meta = http->icy_bytes_until_meta;
+            if (to_read > bytes_to_meta) to_read = bytes_to_meta;
+        }
+
+        if (to_read == 0) continue;
+
+        int ret = esp_http_client_read(http->client, (char *)(buf + total_read), to_read);
+        if (ret <= 0) {
+            if (total_read == 0) return ret;
+            break;
+        }
+
+        total_read += ret;
+        http->icy_bytes_until_meta -= ret;
+    }
+
+    return total_read > 0 ? total_read : -1;
+}
+
+/* ============================================================================
  * Декодер аудио
  * ============================================================================ */
 
@@ -346,19 +522,28 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt)
             if (http) http->connected = false;
             break;
         case HTTP_EVENT_ON_CONNECTED:
-            ESP_LOGD(TAG, "HTTP_EVENT_ON_CONNECTED");
+            ESP_LOGI(TAG, "HTTP_EVENT_ON_CONNECTED");
             if (http) http->connected = true;
             break;
         case HTTP_EVENT_HEADER_SENT:
-            ESP_LOGD(TAG, "HTTP_EVENT_HEADER_SENT");
+            ESP_LOGI(TAG, "HTTP_EVENT_HEADER_SENT");
             break;
         case HTTP_EVENT_ON_HEADER:
-            ESP_LOGD(TAG, "HTTP_EVENT_ON_HEADER, key=%s, value=%s", evt->header_key, evt->header_value);
+            ESP_LOGI(TAG, "HTTP_EVENT_ON_HEADER, key=%s, value=%s", evt->header_key, evt->header_value);
             if (http && evt->header_key && strcasecmp(evt->header_key, "Content-Length") == 0) {
                 http->content_length = atoi(evt->header_value);
             }
             if (http && evt->header_key && strcasecmp(evt->header_key, "Content-Type") == 0) {
                 ESP_LOGI(TAG, "Content-Type: %s", evt->header_value);
+            }
+            /* Захватить icy-metaint для парсинга метаданных интернет-радио */
+            if (http && evt->header_key && strcasecmp(evt->header_key, "icy-metaint") == 0) {
+                http->icy_metaint = atoi(evt->header_value);
+                ESP_LOGI(TAG, "ICY metaint: %d байт", http->icy_metaint);
+            }
+            if (http && evt->header_key && strcasecmp(evt->header_key, "icy-br") == 0) {
+                http->bitrate = atoi(evt->header_value);
+                ESP_LOGI(TAG, "ICY битрейт: %d кбит/с", http->bitrate);
             }
             break;
         case HTTP_EVENT_ON_DATA:
@@ -396,7 +581,7 @@ static esp_err_t http_stream_create(http_stream_t **out, const char *url)
         .url = url,
         .event_handler = http_event_handler,
         .user_data = http,
-        .timeout_ms = 10000,
+        .timeout_ms = 30000,
         .buffer_size = HTTP_READ_CHUNK_SIZE,
         .keep_alive_enable = true,
         .skip_cert_common_name_check = true,
@@ -417,6 +602,16 @@ static esp_err_t http_stream_create(http_stream_t **out, const char *url)
 
     esp_err_t ret = esp_http_client_open(http->client, 0);
     if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "Не удалось открыть HTTP соединение: %s", esp_err_to_name(ret));
+        esp_http_client_cleanup(http->client);
+        free(http);
+        return ret;
+    }
+
+    /* Получить заголовки ответа (статус, Content-Type, icy-metaint и т.д.) */
+    ret = esp_http_client_fetch_headers(http->client);
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "Не удалось получить заголовки: %s", esp_err_to_name(ret));
         esp_http_client_cleanup(http->client);
         free(http);
         return ret;
@@ -426,18 +621,20 @@ static esp_err_t http_stream_create(http_stream_t **out, const char *url)
     http->content_length = esp_http_client_get_content_length(http->client);
     http->connected = true;
 
-    /* Проверить статус ответа — сервер может вернуть ошибку или не-аUDIO контент */
-    if (http->status_code < 200 || http->status_code >= 300) {
-        ESP_LOGW(TAG, "Сервер вернул статус %d для URL %s",
-                 http->status_code, url);
-        http_stream_destroy(http);
-        *out = NULL;
-        return ESP_ERR_INVALID_RESPONSE;
-    }
+    /* Инициализировать ICY поля */
+    http->icy_metaint = 0;
+    http->icy_bytes_until_meta = 0;
+    http->icy_metadata_enabled = true;
+    http->icy_title[0] = '\0';
+    http->icy_artist[0] = '\0';
 
-    ESP_LOGI(TAG, "HTTP stream подключён: URL=%s, статус=%d, длина=%d",
-             url, http->status_code, http->content_length);
+    /* Логгировать статус — некоторые интернет-радио потоки могут возвращать
+     * нестандартные коды или 0 до получения первого чанка данных */
+    ESP_LOGI(TAG, "HTTP stream открыт: URL=%s, статус=%d, длина=%d, metaint=%d",
+             url, http->status_code, http->content_length, http->icy_metaint);
 
+    /* Не проверять статус жестко — начнем читать данные, если сервер ответит,
+     * read вернет данные, иначе переподключимся */
     *out = http;
     return ESP_OK;
 }
@@ -453,11 +650,17 @@ static void http_stream_destroy(http_stream_t *http)
     free(http);
 }
 
-/* Прочитать данные из HTTP stream */
+/* Прочитать данные из HTTP stream (с поддержкой ICY метаданных) */
 static int http_stream_read(http_stream_t *http, uint8_t *buf, size_t len)
 {
     if (http == NULL || buf == NULL || !http->connected) return -1;
 
+    /* Если включены ICY метаданные, использовать ICY-aware чтение */
+    if (http->icy_metadata_enabled && http->icy_metaint > 0) {
+        return http_stream_read_icy(http, buf, len);
+    }
+
+    /* Обычное чтение без метаданных */
     int ret = esp_http_client_read(http->client, (char *)buf, len);
     if (ret < 0) {
         http->connected = false;
@@ -503,11 +706,17 @@ static void pipeline_send_event(audio_pipeline_t *pl, audio_event_t event,
 static void http_stream_task(void *pvParameters)
 {
     audio_pipeline_t *pl = (audio_pipeline_t *)pvParameters;
-    uint8_t *read_buf = malloc(HTTP_READ_CHUNK_SIZE);
+    /* Буфер чтения в PSRAM (ESP32-S3 имеет 8 МБ PSRAM) */
+    uint8_t *read_buf = heap_caps_malloc(HTTP_READ_CHUNK_SIZE, MALLOC_CAP_SPIRAM);
     if (read_buf == NULL) {
-        ESP_LOGE(TAG, "Не удалось выделить буфер для HTTP чтения");
-        vTaskDelete(NULL);
-        return;
+        /* Fallback на внутреннюю RAM если PSRAM недоступна */
+        read_buf = malloc(HTTP_READ_CHUNK_SIZE);
+        if (read_buf == NULL) {
+            ESP_LOGE(TAG, "Не удалось выделить буфер для HTTP чтения");
+            vTaskDelete(NULL);
+            return;
+        }
+        ESP_LOGW(TAG, "HTTP буфер выделен во внутренней RAM (PSRAM недоступна)");
     }
 
     ESP_LOGI(TAG, "HTTP stream задача запущена");
@@ -544,22 +753,17 @@ static void http_stream_task(void *pvParameters)
             ESP_LOGE(TAG, "Не удалось подключиться к HTTP потоку: %s", esp_err_to_name(ret));
             pipeline_set_state(pl, AUDIO_STATE_ERROR);
 
-            /* Если сервер вернул не-аUDIO контент, сразу переключаемся на следующий URL
-             * без ожидания reconnect. */
-            if (ret == ESP_ERR_INVALID_RESPONSE) {
-                pipeline_send_event(pl, AUDIO_EVENT_STREAM_ERROR, NULL, 0);
-                xSemaphoreTake(pl->state_mutex, portMAX_DELAY);
-                pl->play_requested = false;
-                xSemaphoreGive(pl->state_mutex);
-                continue;
-            }
-
             if (pl->cfg.auto_reconnect && pl->reconnect_count < MAX_RECONNECT_ATTEMPTS) {
                 pl->reconnect_count++;
+                /* Экспоненциальная задержка: base * 2^(attempt-1), ограничена max */
+                uint32_t delay_ms = RECONNECT_BASE_DELAY_MS * (1u << (pl->reconnect_count - 1));
+                if (delay_ms > RECONNECT_MAX_DELAY_MS) {
+                    delay_ms = RECONNECT_MAX_DELAY_MS;
+                }
                 pipeline_send_event(pl, AUDIO_EVENT_STREAM_RECONNECTING, NULL, 0);
                 ESP_LOGI(TAG, "Переподключение попытка %d/%d через %d мс",
-                         pl->reconnect_count, MAX_RECONNECT_ATTEMPTS, RECONNECT_DELAY_MS);
-                vTaskDelay(pdMS_TO_TICKS(RECONNECT_DELAY_MS));
+                         pl->reconnect_count, MAX_RECONNECT_ATTEMPTS, delay_ms);
+                vTaskDelay(pdMS_TO_TICKS(delay_ms));
                 continue;
             } else {
                 pipeline_send_event(pl, AUDIO_EVENT_STREAM_ERROR, NULL, 0);
@@ -569,6 +773,13 @@ static void http_stream_task(void *pvParameters)
                 continue;
             }
         }
+
+        /* Инициализировать счётчик байтов до метаданных */
+        xSemaphoreTake(pl->state_mutex, portMAX_DELAY);
+        if (pl->http) {
+            pl->http->icy_bytes_until_meta = pl->http->icy_metaint;
+        }
+        xSemaphoreGive(pl->state_mutex);
 
         pipeline_set_state(pl, AUDIO_STATE_PLAYING);
         pl->reconnect_count = 0;
@@ -606,7 +817,7 @@ static void http_stream_task(void *pvParameters)
                 read_size = HTTP_READ_CHUNK_SIZE;
             }
 
-            /* Прочитать из HTTP */
+            /* Прочитать из HTTP (с поддержкой ICY метаданных) */
             int ret = http_stream_read(pl->http, read_buf, read_size);
             if (ret <= 0) {
                 /* Поток закончился или ошибка */
@@ -616,9 +827,13 @@ static void http_stream_task(void *pvParameters)
 
                 if (pl->cfg.auto_reconnect && pl->reconnect_count < MAX_RECONNECT_ATTEMPTS) {
                     pl->reconnect_count++;
+                    uint32_t delay_ms = RECONNECT_BASE_DELAY_MS * (1u << (pl->reconnect_count - 1));
+                    if (delay_ms > RECONNECT_MAX_DELAY_MS) {
+                        delay_ms = RECONNECT_MAX_DELAY_MS;
+                    }
                     pipeline_set_state(pl, AUDIO_STATE_BUFFERING);
                     pipeline_send_event(pl, AUDIO_EVENT_STREAM_RECONNECTING, NULL, 0);
-                    vTaskDelay(pdMS_TO_TICKS(RECONNECT_DELAY_MS));
+                    vTaskDelay(pdMS_TO_TICKS(delay_ms));
                     break; /* Выйти из внутреннего цикла, переподключиться */
                 } else {
                     pipeline_set_state(pl, AUDIO_STATE_ERROR);

@@ -466,6 +466,54 @@
 - Все 6 обязательных файлов документации теперь созданы: APPROVED_PLAN.md, WORK_LOG.md, PROBLEMS.md, CONFLICTS_FIXED.md, DECISIONS.md, PLAN_CHANGES.md
 - Изменённые файлы: .kilo/docs/WORK_LOG.md, .kilo/docs/CONFLICTS_FIXED.md, .kilo/docs/PLAN_CHANGES.md
 
+## [2026-12-04] Исследование best practices (веб-поиск)
+Проведён глубокий веб-поиск по всем приоритетным направлениям дальнейшей работы:
+
+### 1. Исправление аудиопотока (ESP_ERR_INVALID_RESPONSE)
+- Источник: ESP-IDF Issue #5553 — пустые значения HTTP заголовков ответов ломают парсер esp_http_client
+- Источник: ESP-IDF Issue #10900 — медленные ответы серверов вызывают ESP_ERR_HTTP_FETCH_HEADER
+- Решение: установить корректные User-Agent, Icy-Metadata, Accept, Connection заголовки; увеличить timeout_ms до 10-15 сек; добавить retry-логику (5-10 попыток)
+- Архитектура из mydazy/esp_mp3_player (2026): HTTP chunked GET → 128 KB PSRAM ring buffer → MP3 decode → resample → mono PCM → I2S
+- Задача декодера: стек во внутренней RAM (не PSRAM), чтобы избежать deadlock при flash-операциях
+
+### 2. Управление громкостью
+- Источник: ESP-ADF esp_codec_dev — esp_codec_dev_set_out_vol(), диапазон 0-100, маппинг [-49.5 дБ : 0 дБ]
+- Три метода: через регистры кодека, через программную громкость audio_codec_new_sw_vol, через кастомный обработчик
+- Для PCM5102A (без I2C) — программная громкость через масштабирование PCM samples
+
+### 3. WebSocket endpoint
+- Источник: ESP-IDF httpd_server WebSocket (ws_echo_server пример, документация v6.1.1)
+- Ключ menuconfig: CONFIG_HTTPD_WS_SUPPORT=y
+- Конфигурация URI: .is_websocket = true, .handle_ws_control_frames = false
+- Чтение кадров: httpd_ws_recv_frame() с httpd_ws_frame_t
+- Отправка всем клиентам: httpd_get_client_list() + httpd_ws_get_fd_info() + httpd_ws_send_frame()
+
+### 4. Яндекс.Музыка (P5)
+- Источник: MarshalX yandex-music-api (2026), yt-dlp-yandex-music-plugin研究
+- OAuth Device Flow: client.device_auth(on_code=callback)
+- Подпись: HMAC-SHA256 с ключом 7tvSmFbyf5hJnIHhCimDDD, данные: ts + trackId + quality + codecs + transport
+- Рекомендация: transport=raw (незашифрованный, самодостаточный URL с ysign1=)
+
+### 5. Управление памятью (PSRAM)
+- Источник: ESP-IDF External RAM documentation, mydazy/esp_mp3_player
+- Compressed ring: 128 KB MALLOC_CAP_SPIRAM (HTTP байтовый поток)
+- PCM ring: 32 KB MALLOC_CAP_SPIRAM (декодированный PCM)
+- Decode/Output task stack: Internal RAM (избегать PSRAM-стек из-за flash-op deadlock)
+- Download task stack: PSRAM допустимо (кратковременная работа)
+
+### 6. DLNA MediaRenderer (альтернатива)
+- Источник: espressif/esp-media-protocols v1.0.3 (ESP Component Registry)
+- Потребление: 61 KB всего (15 KB internal, 46 KB PSRAM), CPU < 0.02%
+- Сервисы: AVTransport, RenderingControl, ConnectionManager
+
+### 7. OTA с двумя слотами
+- Источник: ESP-IDF App Rollback документация
+- Разделы: ota_0 + ota_1 + otadata (0x2000 байт)
+- esp_ota_mark_app_valid_cancel_rollback() / esp_ota_mark_app_invalid_rollback_and_reboot()
+
+### Изменённые файлы
+- .kilo/docs/WORK_LOG.md (эта запись)
+
 ## [2026-12-04] Завершение документации этапа P4 — Веб-сервер (Web UI)
 - Провеены все 6 файлов документации в .kilo/docs/: APPROVED_PLAN.md, WORK_LOG.md, PROBLEMS.md, CONFLICTS_FIXED.md, DECISIONS.md, PLAN_CHANGES.md
 - APPROVED_PLAN.md: P4 — Веб-сервер / Web UI помечен как completed, все подпункты P4.1–P4.6 выполнены (веб-сервер на порту 80, 10 endpoints, DLNA на 49152, ESP_ERR_NO_MEM решён)

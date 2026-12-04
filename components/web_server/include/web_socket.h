@@ -49,6 +49,10 @@ esp_err_t ws_server_stop(void);
 /* Проверить, запущен ли сервер. */
 bool ws_server_is_running(void);
 
+/* Установить дескриптор аудиопайплайна для управления громкостью и воспроизведением.
+ * Вызывается из app_main после создания пайплайна. */
+esp_err_t ws_server_set_pipeline(void *pipeline);
+
 /* Отправить обновление секции всем подключённым клиентам.
  * Возвращает количество успешно получивших сообщение клиентов. */
 int ws_section_broadcast(ws_section_t section, const char *json, size_t json_len);

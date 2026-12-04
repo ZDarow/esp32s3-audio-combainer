@@ -8,11 +8,13 @@
 
 #include "esp_http_server.h"
 #include "esp_log.h"
+#include "audio_pipeline.h"
 
 static const char *TAG = "ws_server";
 
 static httpd_handle_t s_ws_server = NULL;
 static int s_client_count = 0;
+static void *s_pipeline = NULL;
 #define WS_MAX_CLIENTS 6
 
 /* ============================================================================
@@ -82,6 +84,15 @@ void ws_client_remove(void)
 int ws_client_count(void)
 {
     return s_client_count;
+}
+
+/* Установить дескриптор аудиопайплайна для управления воспроизведением. */
+esp_err_t ws_server_set_pipeline(void *pipeline)
+{
+    if (pipeline == NULL) return ESP_ERR_INVALID_ARG;
+    s_pipeline = pipeline;
+    ESP_LOGI(TAG, "Дескриптор аудиопайплайна установлен в веб-сервер");
+    return ESP_OK;
 }
 
 /* ============================================================================
@@ -306,6 +317,12 @@ static const char app_js[] =
     "setInterval(fetchStatus, 5000);\n";
 
 /* ============================================================================
+ * Предварительное объявление WebSocket обработчика
+ * ============================================================================ */
+
+static esp_err_t ws_handler(httpd_req_t *req);
+
+/* ============================================================================
  * URI обработчики HTTP сервера
  * ============================================================================ */
 
@@ -352,17 +369,60 @@ static esp_err_t api_status_handler(httpd_req_t *req)
 /* Обработчик API команд. */
 static esp_err_t api_command_handler(httpd_req_t *req)
 {
-    /* TODO: Обработать команды play/pause/stop/set_volume?vol=X */
-    char query_buf[64] = {0};
-    size_t query_len = httpd_req_get_url_query_len(req) + 1;
-    if (query_len > 1 && query_len <= sizeof(query_buf)) {
-        if (httpd_req_get_url_query_str(req, query_buf, sizeof(query_buf)) == ESP_OK) {
-            char vol_param[8] = {0};
-            if (httpd_query_key_value(query_buf, "vol", vol_param, sizeof(vol_param)) == ESP_OK) {
-                ESP_LOGI(TAG, "Установка громкости: %s", vol_param);
+    if (s_pipeline == NULL) {
+        ESP_LOGW(TAG, "Аудиопайплайн не установлен в веб-сервере");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_send(req, "{\"ok\":false,\"error\":\"pipeline_not_set\"}", 42);
+        return ESP_OK;
+    }
+
+    /* Определить команду по URI */
+    const char *uri = req->uri;
+    esp_err_t ret = ESP_OK;
+
+    if (strstr(uri, "/api/command/play") != NULL) {
+        ret = audio_pipeline_play(s_pipeline);
+        ESP_LOGI(TAG, "Команда play: %s", esp_err_to_name(ret));
+    } else if (strstr(uri, "/api/command/pause") != NULL) {
+        ret = audio_pipeline_pause(s_pipeline);
+        ESP_LOGI(TAG, "Команда pause: %s", esp_err_to_name(ret));
+    } else if (strstr(uri, "/api/command/stop") != NULL) {
+        ret = audio_pipeline_stop(s_pipeline);
+        ESP_LOGI(TAG, "Команда stop: %s", esp_err_to_name(ret));
+    } else if (strstr(uri, "/api/command/set_volume") != NULL) {
+        /* Парсить query parameter vol=X */
+        char query_buf[64] = {0};
+        size_t query_len = httpd_req_get_url_query_len(req) + 1;
+        if (query_len > 1 && query_len <= sizeof(query_buf)) {
+            if (httpd_req_get_url_query_str(req, query_buf, sizeof(query_buf)) == ESP_OK) {
+                char vol_param[8] = {0};
+                if (httpd_query_key_value(query_buf, "vol", vol_param, sizeof(vol_param)) == ESP_OK) {
+                    int vol = atoi(vol_param);
+                    if (vol >= 0 && vol <= 100) {
+                        ret = audio_pipeline_set_volume(s_pipeline, vol);
+                        ESP_LOGI(TAG, "Команда set_volume=%d: %s", vol, esp_err_to_name(ret));
+                    } else {
+                        ESP_LOGW(TAG, "Неверное значение громкости: %s", vol_param);
+                        httpd_resp_set_type(req, "application/json");
+                        httpd_resp_send(req, "{\"ok\":false,\"error\":\"invalid_volume\"}", 41);
+                        return ESP_OK;
+                    }
+                }
             }
         }
+    } else {
+        ESP_LOGW(TAG, "Неизвестная команда: %s", uri);
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_send(req, "{\"ok\":false,\"error\":\"unknown_command\"}", 40);
+        return ESP_OK;
     }
+
+    if (ret != ESP_OK) {
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_send(req, "{\"ok\":false,\"error\":\"pipeline_error\"}", 40);
+        return ESP_OK;
+    }
+
     httpd_resp_set_type(req, "application/json");
     httpd_resp_send(req, "{\"ok\":true}", 10);
     return ESP_OK;
@@ -378,7 +438,10 @@ static const httpd_uri_t uri_handlers[] = {
     { .uri = "/api/command/pause", .method = HTTP_POST, .handler = api_command_handler, .user_ctx = NULL },
     { .uri = "/api/command/stop", .method = HTTP_POST, .handler = api_command_handler, .user_ctx = NULL },
     { .uri = "/api/command/set_volume", .method = HTTP_POST, .handler = api_command_handler, .user_ctx = NULL },
+    { .uri = "/ws", .method = HTTP_GET, .handler = ws_handler, .is_websocket = true, .user_ctx = NULL },
 };
+
+#define MAX_URI_HANDLERS 9
 
 esp_err_t ws_server_start(void)
 {
@@ -388,7 +451,7 @@ esp_err_t ws_server_start(void)
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
-    config.max_uri_handlers = 8;
+    config.max_uri_handlers = MAX_URI_HANDLERS;
     config.max_resp_headers = 4;
     config.backlog_conn = 1;
     config.lru_purge_enable = true;
@@ -427,6 +490,69 @@ esp_err_t ws_server_start(void)
 
     ESP_LOGI(TAG, "HTTP сервер запущен на порту %d, зарегистрировано %zu URI обработчиков",
              config.server_port, sizeof(uri_handlers) / sizeof(uri_handlers[0]));
+    return ESP_OK;
+}
+
+/* ============================================================================
+ * WebSocket обработчик
+ * ============================================================================ */
+
+/* Обработчик WebSocket подключений на /ws.
+ * Принимает сообщения от клиента и эхо-отправляет их обратно.
+ * Также обрабатывает команды управления воспроизведением. */
+static esp_err_t ws_handler(httpd_req_t *req)
+{
+    if (req->method == HTTP_GET) {
+        /* Пред-handshake: просто разрешаем подключение */
+        ESP_LOGD(TAG, "WebSocket пред-handshake для %s", req->uri);
+        return ESP_OK;
+    }
+
+    /* После handshake: читаем и обрабатываем кадры */
+    httpd_ws_frame_t ws_pkt;
+    uint8_t buf[128] = {0};
+    memset(&ws_pkt, 0, sizeof(ws_pkt));
+    ws_pkt.payload = buf;
+    ws_pkt.len = 0;
+
+    esp_err_t ret = httpd_ws_recv_frame(req, &ws_pkt, 128);
+    if (ret != ESP_OK) {
+        ESP_LOGD(TAG, "httpd_ws_recv_frame не удалось: %s", esp_err_to_name(ret));
+        return ret;
+    }
+
+    ESP_LOGD(TAG, "Получен WebSocket кадр: тип=%d, длина=%d, данные=%.*s",
+             ws_pkt.type, ws_pkt.len, (int)ws_pkt.len, (char *)ws_pkt.payload);
+
+    /* Обработать текстовое сообщение */
+    if (ws_pkt.type == HTTPD_WS_TYPE_TEXT && ws_pkt.len > 0) {
+        buf[ws_pkt.len] = '\0';
+
+        if (s_pipeline != NULL) {
+            if (strstr((char *)buf, "play") != NULL) {
+                audio_pipeline_play(s_pipeline);
+            } else if (strstr((char *)buf, "pause") != NULL) {
+                audio_pipeline_pause(s_pipeline);
+            } else if (strstr((char *)buf, "stop") != NULL) {
+                audio_pipeline_stop(s_pipeline);
+            } else if (strstr((char *)buf, "volume=") != NULL) {
+                char *vol_str = strstr((char *)buf, "volume=") + 7;
+                int vol = atoi(vol_str);
+                if (vol >= 0 && vol <= 100) {
+                    audio_pipeline_set_volume(s_pipeline, vol);
+                }
+            }
+        }
+
+        /* Эхо-ответ */
+        httpd_ws_frame_t resp_pkt;
+        memset(&resp_pkt, 0, sizeof(resp_pkt));
+        resp_pkt.type = HTTPD_WS_TYPE_TEXT;
+        resp_pkt.payload = buf;
+        resp_pkt.len = ws_pkt.len;
+        httpd_ws_send_frame(req, &resp_pkt);
+    }
+
     return ESP_OK;
 }
 

@@ -43,3 +43,8 @@ CONFIG_MBEDTLS_DYNAMIC_BUFFER=n
 
 # Резерв внутренней SRAM под критические операции (жёсткий лимит, как в jradio)
 CONFIG_ESP32S3_SPIRAM_RESERVE_DEFAULT=32768
+
+# HTTP сервер: поддержка WebSocket (требуется для /ws endpoint)
+CONFIG_HTTPD_WS_SUPPORT=y
+# HTTP сервер: максимальное количество URI обработчиков
+CONFIG_HTTPD_MAX_URI_HANDLERS=16

@@ -57,8 +57,9 @@ static void web_server_task(void *pvParameters)
 
 /* Тестовые URL аудиопотоков (публичные потоки для проверки, из Radio Browser / 72FM) */
 static const char *TEST_STREAM_URLS[] = {
+    "https://kexp-mp3-128.streamguys1.com/kexp128.mp3",                   /* KEXP Seattle (HTTPS) */
+    "http://kexp-mp3-128.streamguys1.com/kexp128.mp3",                   /* KEXP Seattle (HTTP) */
     "http://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3",           /* Deutschlandfunk */
-    "http://kexp-mp3-128.streamguys1.com/kexp128.mp3",                   /* KEXP Seattle */
     "http://stream.antenne.de/antenne",                                  /* Antenne Bayern */
     "http://icecast.ndr.de/ndr/njoy/live/mp3/128/stream.mp3",           /* N-JOY */
     "http://byte.fm/stream/bytefm.m3u",                                  /* Byte.fm */
@@ -68,7 +69,7 @@ static const char *TEST_STREAM_URLS[] = {
 #define TEST_STREAM_COUNT (sizeof(TEST_STREAM_URLS) / sizeof(TEST_STREAM_URLS[0]))
 
 /* Текущий индекс потока для автоперебора при сбое */
-static size_t g_current_stream_index = 0;
+static size_t g_current_stream_index = 1;
 
 /* Дескриптор пайплайна */
 static void *g_pipeline = NULL;
@@ -278,6 +279,12 @@ void app_main(void)
     ret = dlna_renderer_set_pipeline(g_pipeline);
     if (ret != ESP_OK) {
         ESP_LOGW(TAG, "Не удалось установить пайплайн в DLNA: %s", esp_err_to_name(ret));
+    }
+
+    /* Передать дескриптор пайплайна в веб-сервер для управления через REST API и WebSocket */
+    ret = ws_server_set_pipeline(g_pipeline);
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "Не удалось установить пайплайн в веб-сервер: %s", esp_err_to_name(ret));
     }
 
     /* Инициализировать менеджер аудиоисточников */
