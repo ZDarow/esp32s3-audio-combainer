@@ -1,0 +1,177 @@
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x3fce2820,len:0x149c
+load:0x403c8700,len:0xccc
+load:0x403cb700,len:0x2f40
+entry 0x403c8918
+I (24) boot: ESP-IDF 0fe9b702 2nd stage bootloader
+I (25) boot: compile time Dec  3 2026 12:33:47
+I (25) boot: chip revision: v0.2
+I (25) boot.esp32s3: Boot SPI Speed : 80MHz
+I (29) boot.esp32s3: SPI Mode       : DIO
+I (32) boot.esp32s3: SPI Flash Size : 2MB
+I (36) boot: Partition Table:
+I (39) boot: ## Label            Usage          Type ST Offset   Length
+I (45) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (58) boot:  2 factory          factory app      00 00 00010000 00100000
+I (65) esp_image: segment 0: paddr=00010020 vaddr=3c0b0020 size=33f10h (212752) map
+I (110) esp_image: segment 1: paddr=00043f38 vaddr=3fc9b200 size=04edch ( 20188) load
+I (115) esp_image: segment 2: paddr=00048e1c vaddr=40374000 size=071fch ( 29180) load
+I (122) esp_image: segment 3: paddr=00050020 vaddr=42000020 size=a43d4h (672724) map
+I (243) esp_image: segment 4: paddr=000f43fc vaddr=4037b1fc size=0ff34h ( 65332) load
+I (257) esp_image: segment 5: paddr=00104338 vaddr=50000000 size=00020h (    32) load
+I (267) boot: Loaded app from partition at offset 0x10000
+[0;32mI (272) cpu_start: Multicore app[0m
+[0;32mI (281) cpu_start: GPIO 44 and 43 are used as console UART I/O pins[0m
+[0;32mI (282) cpu_start: Pro cpu start user code[0m
+[0;32mI (282) cpu_start: cpu freq: 160000000 Hz[0m
+[0;32mI (286) app_init: Application information:[0m
+[0;32mI (291) app_init: Project name:     audio_combainer[0m
+[0;32mI (296) app_init: App version:      4eb99c4-dirty[0m
+[0;32mI (302) app_init: Compile time:     Dec  3 2026 12:31:21[0m
+[0;32mI (308) app_init: ELF file SHA256:  50ba97bb0...[0m
+[0;32mI (313) app_init: ESP-IDF:          0fe9b702[0m
+[0;32mI (318) efuse_init: Min chip rev:     v0.0[0m
+[0;32mI (323) efuse_init: Max chip rev:     v0.99 [0m
+[0;32mI (328) efuse_init: Chip rev:         v0.2[0m
+[0;32mI (333) heap_init: Initializing. RAM available for dynamic allocation:[0m
+[0;32mI (340) heap_init: At 3FCA45E8 len 00045128 (276 KiB): RAM[0m
+[0;32mI (346) heap_init: At 3FCE9710 len 00005724 (21 KiB): RAM[0m
+[0;32mI (352) heap_init: At 3FCF0000 len 00008000 (32 KiB): DRAM[0m
+[0;32mI (358) heap_init: At 600FE000 len 00001FE8 (7 KiB): RTCRAM[0m
+[0;32mI (366) spi_flash: detected chip: generic[0m
+[0;32mI (369) spi_flash: flash io: dio[0m
+[0;33mW (373) spi_flash: Detected size(16384k) larger than the size in the binary image header(2048k). Using the size in the binary image header.[0m
+[0;32mI (387) sleep_gpio: Configure to isolate all GPIO pins in sleep state[0m
+[0;32mI (394) sleep_gpio: Enable automatic switching of GPIO sleep configuration[0m
+[0;32mI (402) main_task: Started on CPU0[0m
+[0;32mI (412) main_task: Calling app_main()[0m
+[0;32mI (412) audio_player: Аудиокомбайн на ESP32-S3 — P2: Аудиопайплайн + Wi-Fi[0m
+[0;32mI (422) audio_player: GPIO: WS=4, BCLK=5, DOUT=6, MCLK=NC[0m
+[0;32mI (422) audio_player: Инициализация Wi-Fi STA для сети Keenetic...[0m
+[0;32mI (452) pp: pp rom version: e7ae62f[0m
+[0;32mI (462) net80211: net80211 rom version: e7ae62f[0m
+I (472) wifi:wifi driver task: 3fca9550, prio:23, stack:6656, core=0
+I (482) wifi:wifi firmware version: 249f088
+I (482) wifi:wifi certification version: v7.0
+I (482) wifi:config NVS flash: enabled
+I (482) wifi:config nano formatting: disabled
+I (482) wifi:Init data frame dynamic rx buffer num: 32
+I (492) wifi:Init static rx mgmt buffer num: 5
+I (492) wifi:Init management short buffer num: 32
+I (492) wifi:Init dynamic tx buffer num: 32
+I (502) wifi:Init static tx FG buffer num: 2
+I (502) wifi:Init static rx buffer size: 1600
+I (512) wifi:Init static rx buffer num: 10
+I (512) wifi:Init dynamic rx buffer num: 32
+[0;32mI (512) wifi_init: rx ba win: 6[0m
+[0;32mI (522) wifi_init: accept mbox: 6[0m
+[0;32mI (522) wifi_init: tcpip mbox: 32[0m
+[0;32mI (532) wifi_init: udp mbox: 6[0m
+[0;32mI (532) wifi_init: tcp mbox: 6[0m
+[0;32mI (532) wifi_init: tcp tx win: 5760[0m
+[0;32mI (542) wifi_init: tcp rx win: 5760[0m
+[0;32mI (542) wifi_init: tcp mss: 1440[0m
+[0;32mI (552) wifi_init: WiFi IRAM OP enabled[0m
+[0;32mI (552) wifi_init: WiFi RX IRAM OP enabled[0m
+[0;32mI (562) phy_init: phy_version 712,87e8c20e,Apr 13 2026,18:51:10[0m
+I (602) wifi:mode : sta (68:ee:8f:4d:47:b4)
+I (602) wifi:enable tsf
+[0;32mI (602) wifi_sta: Wi-Fi STA инициализирован, ожидание подключения...[0m
+[0;32mI (602) wifi_sta: Wi-Fi STA запущен[0m
+[0;32mI (612) wifi_sta: Применение конфигурации Wi-Fi для сети: Keenetic[0m
+[0;32mI (642) wifi_sta: Wi-Fi STA запущен, подключение...[0m
+I (652) wifi:new:<11,2>, old:<1,0>, ap:<255,255>, sta:<11,2>, prof:1, snd_ch_cfg:0x0
+I (652) wifi:state: init -> auth (0xb0)
+I (1042) wifi:state: auth -> init (0x600)
+I (1052) wifi:new:<11,0>, old:<11,2>, ap:<255,255>, sta:<11,2>, prof:1, snd_ch_cfg:0x0
+[0;33mW (1062) wifi_sta: Wi-Fi отключён от точки доступа[0m
+[0;32mI (1062) wifi_sta: Попытка повторного подключения 1/5[0m
+I (3442) wifi:new:<11,2>, old:<11,0>, ap:<255,255>, sta:<11,2>, prof:1, snd_ch_cfg:0x0
+I (3442) wifi:state: init -> auth (0xb0)
+I (4302) wifi:state: auth -> assoc (0x0)
+I (4302) wifi:state: assoc -> run (0x10)
+I (4422) wifi:connected with Keenetic, aid = 3, channel 11, 40D, bssid = 50:ff:20:9b:04:ad
+I (4422) wifi:security: WPA3-SAE H2E, phy: bgn, rssi: -37, cipher(pairwise:CCMP, group:CCMP), pmf:1
+I (4442) wifi:pm start, type: 1
+
+I (4442) wifi:dp: 1, bi: 102400, li: 3, scale listen interval from 307200 us to 307200 us
+I (4442) wifi:set rx beacon pti, rx_bcn_pti: 0, bcn_timeout: 25000, mt_pti: 0, mt_time: 10000
+I (4452) wifi:AP's beacon interval = 102400 us, DTIM period = 1
+[0;32mI (4462) wifi_sta: Wi-Fi подключён к точке доступа[0m
+I (4482) wifi:<ba-add>idx:0 (ifx:0, 50:ff:20:9b:04:ad), tid:0, ssn:3, winSize:64
+[0;32mI (5842) esp_netif_handlers: sta ip: 192.168.1.133, mask: 255.255.255.0, gw: 192.168.1.1[0m
+[0;32mI (5842) wifi_sta: Получен IP-адрес: 192.168.1.133[0m
+[0;32mI (5842) audio_player: Wi-Fi подключён, IP: 192.168.1.133[0m
+[0;32mI (5852) audio_player: Wi-Fi готов, запускаем аудиопайплайн...[0m
+[0;32mI (5862) audio_pipeline: Декодер инициализирован: формат=1, 44100 Гц, 2 каналов, 16 бит[0m
+D (5872) i2s_common: tx channel is registered on I2S0 successfully[0m
+D (5872) i2s_common: DMA malloc info: dma_desc_num = 6, dma_desc_buf_size = dma_frame_num * slot_num * data_bit_width = 960[0m
+D (5892) i2s_std: Clock division info: [sclk] 160000000 Hz [mdiv] 14 76/441 [mclk] 11289600 Hz [bdiv] 8 [bclk] 1411200 Hz[0m
+D (5902) i2s_std: The tx channel on I2S0 has been initialized to STD mode successfully[0m
+D (5902) i2s_common: i2s tx channel enabled[0m
+[0;32mI (5912) audio_pipeline: HTTP stream задача запущена[0m
+[0;32mI (5922) audio_pipeline: Декодер задача запущена, размер кадра=256 байт[0m
+[0;32mI (5932) audio_player: Событие: состояние изменено на 1[0m
+[0;32mI (5932) audio_pipeline: Состояние: 0 → 1[0m
+[0;32mI (5942) audio_pipeline: Аудиопайплайн создан[0m
+[0;32mI (5952) audio_player: Аудиопайплайн создан, начинаем воспроизведение...[0m
+[0;32mI (5962) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (6022) audio_player: Событие: состояние изменено на 4[0m
+[0;32mI (6022) audio_pipeline: Состояние: 1 → 4[0m
+[0;33mW (6102) audio_pipeline: Сервер вернул статус 0 для URL http://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3[0m
+[0;32mI (6102) audio_pipeline: HTTP_EVENT_DISCONNECTED[0m
+[0;31mE (6112) audio_pipeline: Не удалось подключиться к HTTP потоку: ESP_ERR_INVALID_RESPONSE[0m
+[0;32mI (6122) audio_player: Событие: состояние изменено на 5[0m
+[0;32mI (6132) audio_pipeline: Состояние: 4 → 5[0m
+[0;31mE (6132) audio_player: Событие: ошибка потока, пробуем следующую станцию...[0m
+[0;32mI (6142) audio_player: Переключение на станцию 2/7: http://kexp-mp3-128.streamguys1.com/kexp128.mp3[0m
+[0;32mI (6162) audio_player: Событие: состояние изменено на 1[0m
+[0;32mI (6162) audio_pipeline: Состояние: 5 → 1[0m
+[0;32mI (6172) audio_pipeline: Декодер инициализирован: формат=1, 44100 Гц, 2 каналов, 16 бит[0m
+[0;32mI (6182) audio_player: Событие: сменён трек, формат=1[0m
+[0;33mW (7032) audio_player: Событие: опустошение буфера (underrun)[0m
+[0;32mI (10972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (15972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (20972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (25972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (30972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (35972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (40972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (45972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (50972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (55972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (60972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (65972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (70972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (75972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (80972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (85972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (90972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (95972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (100972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (105972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (110972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (115972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (120972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (125972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (130972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (135972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (140972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (145972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (150972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (155972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (160972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (165972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (170972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (175972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (180972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (185972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (190972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (195972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (200972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m
+[0;32mI (205972) audio_player: Состояние=1, громкость=80%, позиция=0 мс, Wi-Fi=подключён[0m

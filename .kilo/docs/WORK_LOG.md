@@ -406,6 +406,18 @@
 - Сборка успешна без предупреждений: audio_combainer.bin 0x100240 байт, 67% свободного места
 - Изменённые файлы: components/dlna_renderer/include/dlna_renderer.h, components/dlna_renderer/src/dlna_ssdp.c, components/dlna_renderer/src/dlna_http.c, .kilo/docs/P3_CHECKLIST.md, .kilo/docs/WORK_LOG.md
 
+## [2026-12-04] Завершение этапа P4 — Веб-сервер / Web UI
+- P4 статус установлен в completed в APPROVED_PLAN.md
+- Все подпункты P4.1–P4.6 отмечены ✅
+- Компонент components/web_server/ создан (web_view_model, web_socket, URI обработчики)
+- Веб-сервер на порту 80: /, /static/css/style.css, /static/js/app.js, /api/status, /api/command/play|pause|stop|set_volume/ — 10 endpoints протестированы
+- Inline HTML/CSS/JS, snapshot diff система, ws_secure_zero, ws_validate_filename, лимит 6 клиентов
+- Интеграция в main/CMakeLists.txt и app_main, запуск ПЕРЕД DLNA и аудиопайплайном
+- ESP_ERR_NO_MEM (112) устранено: DLNA перенесён после Wi-Fi, ctrl_port разделены (80→32768, DLNA→32769), max_uri_handlers=4→8, LWIP_MAX_SOCKETS=10→20
+- Веб-сервер и DLNA работают одновременно, свободная куча 262 KB
+- Коммиты: 8aeb949, 1a8d35d, 54b85b0, c094281 (локально, без пуша)
+- Изменённые файлы: .kilo/docs/APPROVED_PLAN.md, .kilo/docs/WORK_LOG.md
+
 ## [2026-12-03] Этап P3.8 — Тестирование на железе (ESP32-S3 DevKitC)
 - Прошивка загружена на устройство (/dev/ttyACM0) с правильными адресами (bootloader=0x0, partition=0x8000, app=0x10000)
 - Устройство загружается успешно с кастомной таблицей разделов (3MB app + ~12.8MB spiffs)
@@ -453,3 +465,14 @@
 - Создан .kilo/docs/PLAN_CHANGES.md (изменений в базовом плане не вносилось)
 - Все 6 обязательных файлов документации теперь созданы: APPROVED_PLAN.md, WORK_LOG.md, PROBLEMS.md, CONFLICTS_FIXED.md, DECISIONS.md, PLAN_CHANGES.md
 - Изменённые файлы: .kilo/docs/WORK_LOG.md, .kilo/docs/CONFLICTS_FIXED.md, .kilo/docs/PLAN_CHANGES.md
+
+## [2026-12-04] Завершение документации этапа P4 — Веб-сервер (Web UI)
+- Провеены все 6 файлов документации в .kilo/docs/: APPROVED_PLAN.md, WORK_LOG.md, PROBLEMS.md, CONFLICTS_FIXED.md, DECISIONS.md, PLAN_CHANGES.md
+- APPROVED_PLAN.md: P4 — Веб-сервер / Web UI помечен как completed, все подпункты P4.1–P4.6 выполнены (веб-сервер на порту 80, 10 endpoints, DLNA на 49152, ESP_ERR_NO_MEM решён)
+- WORK_LOG.md: запись о завершении этапа P4 и о создании недостающих файлов документации добавлена (строки 430–455)
+- PROBLEMS.md: проблемы 36–41 подтверждены, включая проблему 41 (wildcard URI /api/command/set_volume/* → query parameter /api/command/set_volume?vol=X)
+- DECISIONS.md: решения D31–D40 подтверждены (LWIP_MAX_SOCKETS=20, IPv6 отключён, MBEDTLS оптимизации, ctrl_port разделены, max_uri_handlers=8, query parameter вместо wildcard)
+- CONFLICTS_FIXED.md: конфликтов при интеграции компонентов не выявлено
+- PLAN_CHANGES.md: изменений в базовом плане P0–P6 не вносилось
+- Документация этапа P4 считается полной и актуальной
+- Изменённые файлы: .kilo/docs/WORK_LOG.md

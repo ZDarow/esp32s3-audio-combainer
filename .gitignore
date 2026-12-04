@@ -57,6 +57,9 @@ Thumbs.db
 
 ## Локальные конфигурации с секретами (не коммитить)
 main/include/wifi_config.h
+.kilo/config/sdkconfig
+.kilo/config/sdkconfig.old
+.kilo/config/dependencies.lock
 
 ## Logs and temp
 *.log
