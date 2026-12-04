@@ -26,6 +26,9 @@
 
 static const char *TAG = "audio_player";
 
+/* Задача запуска веб-сервера с задержкой для инициализации сети */
+static void web_server_task(void *pvParameters);
+
 /* Запустить некритический компонент. При ошибке только предупреждение в логе,
    без прерывания загрузки — устройство продолжает работать без этой функции. */
 static void start_optional(const char *what, esp_err_t result)
@@ -33,6 +36,23 @@ static void start_optional(const char *what, esp_err_t result)
     if (result != ESP_OK) {
         ESP_LOGW(TAG, "%s недоступен: %s", what, esp_err_to_name(result));
     }
+}
+
+/* Задача запуска веб-сервера с задержкой для инициализации сети */
+static void web_server_task(void *pvParameters)
+{
+    ESP_LOGI(TAG, "Задача веб-сервера запущена, свободная куча: %d байт",
+             esp_get_free_heap_size());
+    vTaskDelay(pdMS_TO_TICKS(5000));  /* Подождать инициализации сети */
+    esp_err_t ret = ws_server_start();
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Веб-сервер не запущен: %s, свободная куча: %d байт",
+                 esp_err_to_name(ret), esp_get_free_heap_size());
+    } else {
+        ESP_LOGI(TAG, "Веб-сервер успешно запущен, свободная куча: %d байт",
+                 esp_get_free_heap_size());
+    }
+    vTaskDelete(NULL);
 }
 
 /* Тестовые URL аудиопотоков (публичные потоки для проверки, из Radio Browser / 72FM) */
@@ -195,23 +215,6 @@ static esp_err_t wifi_connect_and_wait(void)
         }
     }
 
-    /* Инициализировать DLNA MediaRenderer (некритичный компонент) */
-    esp_err_t dlna_ret = dlna_renderer_init();
-    start_optional("DLNA MediaRenderer init", dlna_ret);
-    if (dlna_ret == ESP_OK) {
-        dlna_ret = dlna_renderer_start();
-        if (dlna_ret == ESP_OK) {
-            ESP_LOGI(TAG, "DLNA MediaRenderer запущен");
-
-    /* Запустить веб-сервер (некритичный компонент) */
-    /* Небольшая задержка, чтобы стек сети полностью инициализировался */
-    vTaskDelay(pdMS_TO_TICKS(5000));
-    start_optional("Веб-сервер", ws_server_start());
-        } else {
-            start_optional("DLNA MediaRenderer start", dlna_ret);
-        }
-    }
-
     return ESP_OK;
 }
 
@@ -221,12 +224,37 @@ void app_main(void)
     ESP_LOGI(TAG, "GPIO: WS=4, BCLK=5, DOUT=6, MCLK=NC");
 
     /* 1. Подключиться к Wi-Fi и дождаться IP-адреса */
+    esp_ip4_addr_t ip = {0};
     esp_err_t ret = wifi_connect_and_wait();
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Wi-Fi подключение не удалось, продолжаем без сети");
         /* Продолжаем работу — пайплайн попробует подключиться позже через автопереподключение */
     } else {
-        ESP_LOGI(TAG, "Wi-Fi готов, запускаем аудиопайплайн...");
+        ESP_LOGI(TAG, "Wi-Fi готов, IP: " IPSTR, IP2STR(&ip));
+
+        /* 2. Запустить веб-сервер ПЕРЕД DLNA и аудиопайплайном,
+           чтобы он получил память первым */
+        ESP_LOGI(TAG, "Свободная куча перед веб-сервером: %d байт", esp_get_free_heap_size());
+        esp_err_t ws_ret = ws_server_start();
+        if (ws_ret != ESP_OK) {
+            ESP_LOGW(TAG, "Веб-сервер не запущен: %s", esp_err_to_name(ws_ret));
+        } else {
+            ESP_LOGI(TAG, "Веб-сервер запущен на порту %d", 80);
+        }
+
+        ESP_LOGI(TAG, "Свободная куча после веб-сервера: %d байт", esp_get_free_heap_size());
+
+        /* DLNA MediaRenderer (некритичный компонент) */
+        esp_err_t dlna_ret = dlna_renderer_init();
+        start_optional("DLNA MediaRenderer init", dlna_ret);
+        if (dlna_ret == ESP_OK) {
+            dlna_ret = dlna_renderer_start();
+            if (dlna_ret == ESP_OK) {
+                ESP_LOGI(TAG, "DLNA MediaRenderer запущен");
+            } else {
+                start_optional("DLNA MediaRenderer start", dlna_ret);
+            }
+        }
     }
 
     /* 2. Настроить конфигурацию пайплайна */

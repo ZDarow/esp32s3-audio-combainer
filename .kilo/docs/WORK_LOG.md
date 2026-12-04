@@ -426,3 +426,16 @@
 - audio_combainer.bin: 0x101760 байт, 66% свободного места в разделе 3MB
 - Готов к переходу на этап P4 — Яндекс.Музыка
 - Изменённые файлы: .kilo/docs/APPROVED_PLAN.md, .kilo/docs/P3_CHECKLIST.md, .kilo/docs/WORK_LOG.md
+
+## [2026-12-04] Этап P4 — Веб-сервер (Web UI) — ЗАВЕРШЁН
+- Проблема ESP_ERR_NO_MEM (112) при запуске веб-сервера на порту 80 РЕШЕНА
+- Причина 1: DLNA инициализировался до Wi-Fi (в audio_player_create, вне if/else), занимал сокеты без сети → DLNA перенесён в app_main после wifi_connect_and_wait
+- Причина 2: Оба httpd сервера (веб-порт 80, DLNA-порт 49152) использовали одинаковый ctrl_port=32768 → DLNA получил ctrl_port=32769
+- Причина 3: max_uri_handlers=4 было недостаточно для 8 URI обработчиков → увеличено до 8
+- Причина 4: LWIP_MAX_SOCKETS=10 по умолчанию недостаточно для одновременной работы веб-сервера + DLNA + аудиопоток → установлено 20 в sdkconfig.defaults
+- Добавлены оптимизации памяти из анализа jradio: LWIP_IPV6=n, MBEDTLS_EXTERNAL_MEM_ALLOC=y, MBEDTLS_DYNAMIC_BUFFER=n
+- Веб-сервер: HTTP сервер запущен на порту 80, 8 URI обработчиков, свободная куча 262 KB после всех компонентов
+- DLNA: HTTP сервер на порту 49152, SSDP на порту 1900, запущены одновременно с веб-сервером
+- Изменённые файлы: main/audio_player.c (перенос DLNA, вывод кучи, ws_server_start синхронно), components/web_server/src/web_socket.c (max_uri_handlers=8), components/dlna_renderer/src/dlna_http.c (ctrl_port=32769), sdkconfig.defaults (LWIP_MAX_SOCKETS=20, LWIP_IPV6=n, MBEDTLS_EXTERNAL_MEM_ALLOC=y, MBEDTLS_DYNAMIC_BUFFER=n, ESP32S3_SPIRAM_RESERVE_DEFAULT=32768)
+- Удалён локальный sdkconfig (переопределял sdkconfig.defaults)
+- Прошивка загружена на устройство (/dev/ttyACM0), полная erase_flash + write_flash

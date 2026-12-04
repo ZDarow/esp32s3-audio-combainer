@@ -28,3 +28,18 @@ CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_PARTITION_TABLE_OFFSET=0x8000
+
+# LWIP: увеличить лимит сокетов, чтобы хватило на веб-сервер (7) + DLNA (SSDP+HTTP) + аудиопоток
+# jradio использует 20 — достаточно для всех компонентов одновременно
+CONFIG_LWIP_MAX_SOCKETS=20
+
+# LWIP: отключить IPv6 для экономии памяти и сокетов
+CONFIG_LWIP_IPV6=n
+
+# MBEDTLS: выделять криптографию во внешнюю PSRAM, чтобы не иссякла внутренняя SRAM
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+# Запретить динамические буферы — ломают TLS с неблокирующими сокетами (ошибка -0x7200)
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=n
+
+# Резерв внутренней SRAM под критические операции (жёсткий лимит, как в jradio)
+CONFIG_ESP32S3_SPIRAM_RESERVE_DEFAULT=32768

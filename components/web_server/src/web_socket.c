@@ -377,14 +377,15 @@ esp_err_t ws_server_start(void)
     }
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-    config.server_port = 8080;
+    config.server_port = 80;
     config.max_uri_handlers = 8;
-    config.max_resp_headers = 8;
-    config.backlog_conn = 3;
+    config.max_resp_headers = 4;
+    config.backlog_conn = 1;
     config.lru_purge_enable = true;
-    config.stack_size = 2048;
-    config.task_priority = 3;
+    config.stack_size = 4096;
+    config.task_priority = 2;
     config.core_id = 0;
+    config.max_open_sockets = 4;
 
     /* Пробуем запустить сервер несколько раз с задержкой,
        так как стек сети может быть ещё не готов сразу после подключения Wi-Fi */

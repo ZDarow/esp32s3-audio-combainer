@@ -1308,6 +1308,7 @@ esp_err_t dlna_http_server_start(void)
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 49152;
+    config.ctrl_port = 32769;
     config.max_uri_handlers = 16;
     config.max_resp_headers = 8;
     config.backlog_conn = 5;
