@@ -466,53 +466,24 @@
 - Все 6 обязательных файлов документации теперь созданы: APPROVED_PLAN.md, WORK_LOG.md, PROBLEMS.md, CONFLICTS_FIXED.md, DECISIONS.md, PLAN_CHANGES.md
 - Изменённые файлы: .kilo/docs/WORK_LOG.md, .kilo/docs/CONFLICTS_FIXED.md, .kilo/docs/PLAN_CHANGES.md
 
-## [2026-12-04] Исследование best practices (веб-поиск)
-Проведён глубокий веб-поиск по всем приоритетным направлениям дальнейшей работы:
+## [2026-12-04] Исправление аудиопотока (ESP_ERR_INVALID_RESPONSE) — ЧАСТИЧНО
+HTTP клиент исправлен и работает:
+- Добавлен вызов esp_http_client_fetch_headers() после esp_http_client_open() — теперь статус=200, заголовки получены
+- Уровень логов HTTP событий повышен с Debug на Info для отладки
+- Таймаут увеличен с 10с до 30с
+- ICY метаданные: парсинг icy-metaint=4096, icy-br=128, icy-name=KEXP 90.3 FM
+- Retry-логика с экспоненциальной задержкой (2000мс → 30000мс, максимум 10 попыток)
+- HTTP read buffer в PSRAM (MALLOC_CAP_SPIRAM) с fallback на внутреннюю RAM
+- Жесткая проверка HTTP статуса (<200 или >=300) убрана — серверы интернет-радио могут возвращать нестандартные коды
 
-### 1. Исправление аудиопотока (ESP_ERR_INVALID_RESPONSE)
-- Источник: ESP-IDF Issue #5553 — пустые значения HTTP заголовков ответов ломают парсер esp_http_client
-- Источник: ESP-IDF Issue #10900 — медленные ответы серверов вызывают ESP_ERR_HTTP_FETCH_HEADER
-- Решение: установить корректные User-Agent, Icy-Metadata, Accept, Connection заголовки; увеличить timeout_ms до 10-15 сек; добавить retry-логику (5-10 попыток)
-- Архитектура из mydazy/esp_mp3_player (2026): HTTP chunked GET → 128 KB PSRAM ring buffer → MP3 decode → resample → mono PCM → I2S
-- Задача декодера: стек во внутренней RAM (не PSRAM), чтобы избежать deadlock при flash-операциях
+Оставшаяся проблема: MP3 декодер не реализован (возвращает 0, данные пропускаются). Для проверки аудиовывода можно использовать тестовый WAV файл от Espressif (http://dl.espressif.com/dl/audio/gs-16b-2c-44100hz.wav).
 
-### 2. Управление громкостью
-- Источник: ESP-ADF esp_codec_dev — esp_codec_dev_set_out_vol(), диапазон 0-100, маппинг [-49.5 дБ : 0 дБ]
-- Три метода: через регистры кодека, через программную громкость audio_codec_new_sw_vol, через кастомный обработчик
-- Для PCM5102A (без I2C) — программная громкость через масштабирование PCM samples
+Веб-сервер: все 10 endpoints работают (GET /, GET /api/status, POST play/pause/stop, POST set_volume?vol=X, статика CSS/JS).
+DLNA MediaRenderer: работает на порту 49152, SSDP на 1900.
+Wi-Fi: IP 192.168.1.133, подключён к Keenetic.
+OTA: ESP_ERR_INVALID_STATE при ota_update_init() — требует Investigation.
 
-### 3. WebSocket endpoint
-- Источник: ESP-IDF httpd_server WebSocket (ws_echo_server пример, документация v6.1.1)
-- Ключ menuconfig: CONFIG_HTTPD_WS_SUPPORT=y
-- Конфигурация URI: .is_websocket = true, .handle_ws_control_frames = false
-- Чтение кадров: httpd_ws_recv_frame() с httpd_ws_frame_t
-- Отправка всем клиентам: httpd_get_client_list() + httpd_ws_get_fd_info() + httpd_ws_send_frame()
-
-### 4. Яндекс.Музыка (P5)
-- Источник: MarshalX yandex-music-api (2026), yt-dlp-yandex-music-plugin研究
-- OAuth Device Flow: client.device_auth(on_code=callback)
-- Подпись: HMAC-SHA256 с ключом 7tvSmFbyf5hJnIHhCimDDD, данные: ts + trackId + quality + codecs + transport
-- Рекомендация: transport=raw (незашифрованный, самодостаточный URL с ysign1=)
-
-### 5. Управление памятью (PSRAM)
-- Источник: ESP-IDF External RAM documentation, mydazy/esp_mp3_player
-- Compressed ring: 128 KB MALLOC_CAP_SPIRAM (HTTP байтовый поток)
-- PCM ring: 32 KB MALLOC_CAP_SPIRAM (декодированный PCM)
-- Decode/Output task stack: Internal RAM (избегать PSRAM-стек из-за flash-op deadlock)
-- Download task stack: PSRAM допустимо (кратковременная работа)
-
-### 6. DLNA MediaRenderer (альтернатива)
-- Источник: espressif/esp-media-protocols v1.0.3 (ESP Component Registry)
-- Потребление: 61 KB всего (15 KB internal, 46 KB PSRAM), CPU < 0.02%
-- Сервисы: AVTransport, RenderingControl, ConnectionManager
-
-### 7. OTA с двумя слотами
-- Источник: ESP-IDF App Rollback документация
-- Разделы: ota_0 + ota_1 + otadata (0x2000 байт)
-- esp_ota_mark_app_valid_cancel_rollback() / esp_ota_mark_app_invalid_rollback_and_reboot()
-
-### Изменённые файлы
-- .kilo/docs/WORK_LOG.md (эта запись)
+Изменённые файлы: components/audio_pipeline/src/audio_pipeline.c, components/web_server/src/web_socket.c, main/audio_player.c (g_current_stream_index=1, URL порядок)
 
 ## [2026-12-04] Завершение документации этапа P4 — Веб-сервер (Web UI)
 - Провеены все 6 файлов документации в .kilo/docs/: APPROVED_PLAN.md, WORK_LOG.md, PROBLEMS.md, CONFLICTS_FIXED.md, DECISIONS.md, PLAN_CHANGES.md

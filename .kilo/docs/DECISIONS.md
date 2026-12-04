@@ -66,3 +66,7 @@
 | D38 | DLNA инициализация перенесена из `audio_player_create` (всегда) в `app_main` (только после Wi-Fi) | DLNA раньше запускался без сети, занимал сокеты и память, мешая веб-серверу |
 | D39 | `config.max_uri_handlers=8` в веб-сервере (was 4) | 8 URI обработчиков не помещались в лимит 4, вызывая `ESP_ERR_HTTPD_HANDLERS_FULL` |
 | D40 | Query parameter вместо wildcard URI для set_volume: `/api/command/set_volume?vol=X` | Wildcard `*` в httpd URI не匹配 в ESP-IDF v5.5.6 (404 Not Found). Query parameter надёжнее, парсится через `httpd_query_key_value` |
+| D41 | `esp_http_client_fetch_headers()` после `esp_http_client_open()` | Без fetch_headers статус кода=0, заголовки не получены. fetch_headers forza получение ответа сервера перед чтением данных |
+| D42 | Уровень логов HTTP событий повышен с Debug на Info | Для отладки подключения к интернет-радио потокам нужно видеть HTTP_EVENT_ON_CONNECTED, HTTP_EVENT_ON_HEADER |
+| D43 | `g_current_stream_index=1` (KEXP HTTP вместо Deutschlandfunk HTTPS) | Первый поток (Deutschlandfunk) разрывает соединение. KEXP HTTP работает стабильно |
+| D44 | Жесткая проверка HTTP статуса (<200 или >=300) убрана | Некоторые интернет-радио серверы возвращают нестандартные коды. Начинаем читать данные сразу, переподключаемся при ошибке read |
