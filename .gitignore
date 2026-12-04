@@ -30,10 +30,10 @@ components_with_manifests_list.temp.overrides
 bootloader/
 bootloader-prefix/
 partition_table/
+main/idf_component.yml
 
 ## Auditor
-.auditor/kilo/artifacts/
-.auditor/kilo/runs/
+.auditor/
 
 ## PlatformIO
 .pio/
