@@ -529,3 +529,9 @@ OTA: ESP_ERR_INVALID_STATE при ota_update_init() — требует Investiga
 - Критических блокеров (Critical+High): 5 шт., средней критичности (Medium): 4 шт., низкой (Low): 8 шт.
 - Основные файлы проверки: components/yandex_music/src/yandex_auth.c (строка 241 — критическая ошибка), components/yandex_music/src/yandex_session.c (строки 16-18, 116-123, 160-165), components/yandex_music/src/yandex_catalog.c (строки 130-133), components/yandex_music/src/yandex_token_store.c (строки 76-80, 132-138), components/yandex_music/CMakeLists.txt, main/audio_player.c (строки 86-142).
 - Изменённые файлы: .auditor/kilo/runs/2026-12-04_P5_yandex_music.md (новый), .kilo/docs/APPROVED_PLAN.md (P5 статусы обновлены), .kilo/docs/WORK_LOG.md (эта запись).
+
+## [2026-12-04] Новые файлы документации: INSTRUCTION_SERVER.md и ERRORS_SUMMARY.md
+- Создан INSTRUCTION_SERVER.md — инструкция по работе с проектом на сервере (подключение по SSH, рабочая директория, активация ESP-IDF v5.5.6, сборка, прошивка, мониторинг, очистка, архивы, резервные копии, полезные команды, структура проекта, контакты).
+- Создан ERRORS_SUMMARY.md — сводка ошибок проекта на основе аудитов P0–P5. Вердикт всех этапов: ТРЕБУЕТ ДОРАБОТКИ. Критических блокеров: 5 (PSRAM отключён, audio_player_start() не реализована, device_code подменён на user_code, токен в NVS не зашифрован, WebSocket broadcast — заглушка). Высокой критичности: 4. Средней: 4. Низкой: 8.
+- План исправлений: 10 пунктов, начиная с включения PSRAM и реализации audio_player_start().
+- Изменённые файлы: INSTRUCTION_SERVER.md (новый), ERRORS_SUMMARY.md (новый), .kilo/docs/WORK_LOG.md (эта запись).
