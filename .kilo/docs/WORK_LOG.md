@@ -447,3 +447,9 @@
 - DLNA: HTTP сервер на порту 49152, SSDP на порту 1900, запущены одновременно с веб-сервером
 - Изменённые файлы: main/audio_player.c (перенос DLNA, вывод кучи, ws_server_start синхронно), components/web_server/src/web_socket.c (query parameter вместо wildcard, max_uri_handlers=8, парсинг vol), components/dlna_renderer/src/dlna_http.c (ctrl_port=32769), sdkconfig.defaults (LWIP_MAX_SOCKETS=20, LWIP_IPV6=n, MBEDTLS_EXTERNAL_MEM_ALLOC=y, MBEDTLS_DYNAMIC_BUFFER=n, ESP32S3_SPIRAM_RESERVE_DEFAULT=32768)
 - Прошивка загружена на устройство (/dev/ttyACM0), полная erase_flash + write_flash
+
+## [2026-12-04] Документация — созданы недостающие обязательные файлы
+- Создан .kilo/docs/CONFLICTS_FIXED.md (конфликтов при интеграции не выявлено)
+- Создан .kilo/docs/PLAN_CHANGES.md (изменений в базовом плане не вносилось)
+- Все 6 обязательных файлов документации теперь созданы: APPROVED_PLAN.md, WORK_LOG.md, PROBLEMS.md, CONFLICTS_FIXED.md, DECISIONS.md, PLAN_CHANGES.md
+- Изменённые файлы: .kilo/docs/WORK_LOG.md, .kilo/docs/CONFLICTS_FIXED.md, .kilo/docs/PLAN_CHANGES.md
