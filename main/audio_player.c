@@ -24,6 +24,7 @@
 #include "ota_update.h"
 #include "web_socket.h"
 #include "settings.h"
+#include "captive_portal.h"
 
 static const char *TAG = "audio_player";
 
@@ -181,43 +182,57 @@ static void audio_event_handler(audio_event_t event, const void *data,
     }
 }
 
-/* Подключиться к Wi-Fi и дождаться IP-адреса */
+/* Подключиться к Wi-Fi и дождаться IP-адреса.
+ * Если нет сохранённых настроек или подключение не удалось — запускает
+ * captive portal для первичной настройки. */
 static esp_err_t wifi_connect_and_wait(void)
 {
     esp_err_t ret;
 
-    ESP_LOGI(TAG, "Инициализация Wi-Fi STA для сети %s...", WIFI_SSID);
-    /* app_wifi_init теперь вызывает esp_wifi_start() и connect происходит
-       в обработчике WIFI_EVENT_STA_START */
-    ret = app_wifi_init(WIFI_SSID, WIFI_PASSWORD);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Не удалось инициализировать Wi-Fi: %s", esp_err_to_name(ret));
-        return ret;
-    }
+    /* Пытаемся загрузить сохранённые настройки Wi-Fi из NVS */
+    char ssid[32] = {0};
+    char password[64] = {0};
+    bool have_saved = app_wifi_load_saved_config(ssid, sizeof(ssid),
+                                                  password, sizeof(password));
 
-    esp_ip4_addr_t ip;
-    ret = app_wifi_wait_for_ip(30000, &ip);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Не удалось получить IP-адрес: %s", esp_err_to_name(ret));
-        return ret;
-    }
-
-    ESP_LOGI(TAG, "Wi-Fi подключён, IP: " IPSTR, IP2STR(&ip));
-
-    /* Инициализировать OTA подсистему и подтвердить прошивку после загрузки */
-    ret = ota_update_init();
-    if (ret != ESP_OK) {
-        ESP_LOGW(TAG, "Не удалось инициализировать OTA: %s", esp_err_to_name(ret));
-    } else {
-        ret = ota_update_confirm_after_boot();
+    if (have_saved && ssid[0] != '\0') {
+        ESP_LOGI(TAG, "Найдены сохранённые настройки Wi-Fi: SSID=%s", ssid);
+        ret = app_wifi_init(ssid, password[0] != '\0' ? password : NULL);
         if (ret != ESP_OK) {
-            ESP_LOGW(TAG, "Не удалось подтвердить прошивку: %s", esp_err_to_name(ret));
-        } else {
-            ESP_LOGI(TAG, "Прошивка подтверждена, откат отменён");
+            ESP_LOGE(TAG, "Не удалось инициализировать Wi-Fi: %s", esp_err_to_name(ret));
+            return ret;
         }
+
+        esp_ip4_addr_t ip;
+        ret = app_wifi_wait_for_ip(30000, &ip);
+        if (ret == ESP_OK) {
+            ESP_LOGI(TAG, "Wi-Fi подключён, IP: " IPSTR, IP2STR(&ip));
+            return ESP_OK;
+        }
+
+        ESP_LOGW(TAG, "Не удалось подключиться к сохранённой сети, запускаем captive portal");
+    } else {
+        ESP_LOGI(TAG, "Нет сохранённых настроек Wi-Fi, запускаем captive portal");
     }
 
-    return ESP_OK;
+    /* Запускаем captive portal для первичной настройки */
+    ret = captive_portal_start();
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Не удалось запустить captive portal: %s", esp_err_to_name(ret));
+        return ret;
+    }
+
+    /* Captive portal работает в фоновом режиме, ждём пока пользователь
+       не настроит Wi-Fi через веб-интерфейс. После сохранения настроек
+       устройство перезагрузится samo. */
+    ESP_LOGI(TAG, "Captive portal запущен, ожидание настройки Wi-Fi...");
+
+    /* Ждём бесконечно — captive portal перезагрузит устройство после настройки */
+    while (1) {
+        vTaskDelay(pdMS_TO_TICKS(5000));
+    }
+
+    return ESP_OK; /* Не достигается */
 }
 
 void app_main(void)

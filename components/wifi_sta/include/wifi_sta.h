@@ -59,6 +59,25 @@ esp_err_t app_wifi_get_ip(esp_ip4_addr_t *ip_out);
  */
 bool app_wifi_is_connected(void);
 
+/**
+ * @brief Загрузить сохранённые настройки Wi-Fi из NVS
+ *
+ * @param ssid      Буфер для SSID (минимум 32 байта)
+ * @param ssid_size Размер буфера ssid
+ * @param password  Буфер для пароля (минимум 64 байта)
+ * @param password_size Размер буфера password
+ * @return true если настройки найдены, false если нет
+ */
+bool app_wifi_load_saved_config(char *ssid, size_t ssid_size,
+                                 char *password, size_t password_size);
+
+/**
+ * @brief Переключить Wi-Fi в режим только STA (остановить AP)
+ *
+ * @return ESP_OK на успех
+ */
+esp_err_t app_wifi_switch_to_sta_only(void);
+
 #ifdef __cplusplus
 }
 #endif

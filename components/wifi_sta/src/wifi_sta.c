@@ -19,6 +19,7 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "nvs_flash.h"
+#include "nvs.h"
 
 #include "wifi_sta.h"
 
@@ -284,4 +285,49 @@ esp_err_t app_wifi_get_ip(esp_ip4_addr_t *ip_out)
 bool app_wifi_is_connected(void)
 {
     return s_is_connected;
+}
+
+bool app_wifi_load_saved_config(char *ssid, size_t ssid_size,
+                                 char *password, size_t password_size)
+{
+    if (ssid == NULL || ssid_size == 0 || password == NULL || password_size == 0) {
+        return false;
+    }
+
+    nvs_handle handle;
+    esp_err_t ret = nvs_open("wifi_settings", NVS_READONLY, &handle);
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "Не удалось открыть NVS для чтения Wi-Fi настроек: %s",
+                 esp_err_to_name(ret));
+        return false;
+    }
+
+    size_t ssid_len = ssid_size;
+    ret = nvs_get_str(handle, "ssid", ssid, &ssid_len);
+    if (ret != ESP_OK) {
+        nvs_close(handle);
+        return false;
+    }
+
+    size_t pass_len = password_size;
+    ret = nvs_get_str(handle, "password", password, &pass_len);
+    if (ret != ESP_OK) {
+        /* Пароль может быть отсутствующим (открытая сеть) */
+        password[0] = '\0';
+    }
+
+    nvs_close(handle);
+    ESP_LOGI(TAG, "Загружены сохранённые настройки Wi-Fi: SSID=%s", ssid);
+    return true;
+}
+
+esp_err_t app_wifi_switch_to_sta_only(void)
+{
+    esp_err_t ret = esp_wifi_set_mode(WIFI_MODE_STA);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Не удалось переключиться в режим STA: %s", esp_err_to_name(ret));
+        return ret;
+    }
+    ESP_LOGI(TAG, "Переключён в режим STA");
+    return ESP_OK;
 }
