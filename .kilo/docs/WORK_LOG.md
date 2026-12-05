@@ -584,3 +584,21 @@ OTA: ESP_ERR_INVALID_STATE при ota_update_init() — требует Investiga
 - Прошивка пересобрана и загружена на плату, captive portal работает корректно
 - Изменённые файлы: partitions.csv
 - Коммит 8620f38 отправлен на GitHub (origin/main)
+
+## [2026-12-05] Реализация Яндекс.Музыки с OAuth Device Flow и ротацией треков
+- Исправлен критический баг в yandex_auth.c:241 — отправлялся user_code вместо device_code при опросе токена
+- Добавлено поле device_code в структуру yandex_auth_flow_t
+- Реализовано сохранение device_code из ответа сервера при запросе кода авторизации
+- Реализована yandex_session_create() с парсингом session_id из ответа API Яндекс.Музыки
+- Реализована yandex_session_next_track() с парсингом URL трека, названия, исполнителя, альбома и ID
+- Добавлена задача yandex_music_task() для ротации треков: создаёт сессию, получает треки, передаёт URL в аудиопайплайн
+- Добавлены веб-endpoints для управления Яндекс.Музыкой:
+  * POST /api/yandex/auth/begin — начать OAuth Device Flow
+  * POST /api/yandex/auth/cancel — отменить авторизацию
+  * GET /api/yandex/auth/status — статус авторизации и сессии
+  * POST /api/yandex/play — статус воспроизведения
+  * POST /api/yandex/stop — остановить воспроизведение
+- Интеграция с audio_source_manager и audio_pipeline через audio_pipeline_set_track()
+- Для полной работы требуется авторизация пользователя через устройство (ввести user_code на сайте Яндекса)
+- Изменённые файлы: components/yandex_music/include/yandex_auth.h, components/yandex_music/include/yandex_session.h, components/yandex_music/src/yandex_auth.c, components/yandex_music/src/yandex_session.c, components/web_server/src/web_socket.c, components/web_server/CMakeLists.txt, main/audio_player.c
+- Коммит f01956a отправлен на GitHub (origin/main)
