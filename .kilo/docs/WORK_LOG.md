@@ -561,3 +561,16 @@ OTA: ESP_ERR_INVALID_STATE при ota_update_init() — требует Investiga
 - Проверено через curl: все параметры меняются и сохраняются корректно
 - Изменённые файлы: components/settings/ (новый), components/web_server/CMakeLists.txt, components/web_server/src/web_socket.c, main/CMakeLists.txt, main/audio_player.c
 - Коммит 1fb8a00 отправлен на GitHub (origin/main)
+
+## [2026-12-05] Добавление Captive Portal для первичной настройки Wi-Fi
+- Создан компонент components/captive_portal с AP режимом, DNS сервером и веб-формой
+- Wi-Fi AP: SSID=AudioCombiner, пароль=audiocom, IP=192.168.4.1
+- DNS сервер на порту 53 перенаправляет все запросы на 192.168.4.1 (captive portal)
+- Веб-форма для ввода SSID и пароля Wi-Fi сети (GET /, POST /save)
+- Настройки Wi-Fi сохраняются в NVS (пространство wifi_settings)
+- После сохранения настроек устройство перезагружается и подключается к сети
+- Если нет сохранённых настроек или подключение не удалось — запускается captive portal
+- Добавлены функции app_wifi_load_saved_config и app_wifi_switch_to_sta_only в wifi_sta
+- Изменённые файлы: components/captive_portal/ (новый), components/wifi_sta/include/wifi_sta.h, components/wifi_sta/src/wifi_sta.c, main/CMakeLists.txt, main/audio_player.c
+- Коммит 1af6ba8 отправлен на GitHub (origin/main)
+- Плата прошита, captive portal запущен и ожидает настройки Wi-Fi
