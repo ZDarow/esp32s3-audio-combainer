@@ -71,7 +71,9 @@
 | 38 | Переменная `ip` в `app_main` не инициализировалась (локальная в `wifi_connect_and_wait`) | Объявлена `esp_ip4_addr_t ip = {0}` в `app_main` перед вызовом `wifi_connect_and_wait` | Исправлено |
 | 39 | Функция `web_server_task` определена но не используется (мёртвый код) | Удалена из `audio_player.c` (запуск веб-сервера теперь синхронный в `app_main`) | Исправлено |
 | 40 | `yandex_play_station` и `yandex_stop_playback` определены но не используются | Оставлены как статические функции для будущей интеграции с веб-UI | В работе |
-| 41 | Wildcard URI /api/command/set_volume/* не匹配 в ESP-IDF httpd (404 Not Found) | Заменено на query parameter: /api/command/set_volume?vol=X, URI без wildcard, парсинг через httpd_query_key_value | Исправлено: все endpoints работают, включая set_volume?vol=50 |
-| 42 | MP3 декодер не реализован — decoder_decode() возвращает 0 для сжатых форматов | Требуется интеграция ESP-ADF декодеров или другой библиотеки (mpg123, faad2, etc.) | В работе: для теста можно использовать WAV файл от Espressif |
+| 41 | Wildcard URI /api/command/set_volume/* не匹配 в ESP-IDF httpd (404 Not Found) | Заменено на query parameter: /api/command/set_volume?vol=X, URI без wildcard, парсинг через httpd_query_key_value | Исправлено: все 14 endpoints работают, включая set_volume?vol=X |
+| 42 | MP3 декодер не реализован — decoder_decode() возвращает 0 для сжатых форматов | Интегрирован minimp3 MP3 декодер (KEXP Seattle играет). | Исправлено: minimp3 интегрирован, MP3 потоки воспроизводятся. |
 | 43 | HTTP поток: esp_http_client_read возвращает 0 без fetch_headers | Добавлен вызов esp_http_client_fetch_headers() после open(), таймаут 30с, HTTP события на уровне Info | Исправлено: статус=200, заголовки получены, ICY метаданные работают |
 | 44 | PSRAM недоступна для HTTP буфера (выделен во внутренней RAM) | Требуется проверка CONFIG_ESP32S3_SPIRAM_ENABLE и инициализация PSRAM | В работе |
+| 45 | set_volume не реально меняет значение в API | set_volume теперь реально меняет значение в API и прошито на устройство. | Исправлено |
+| 46 | OTA: factory слот не распознаётся, ota_update_init() возвращает ESP_ERR_INVALID_STATE | Factory слот распознаётся, ota_update_init() больше не возвращает ESP_ERR_INVALID_STATE. | Исправлено |
