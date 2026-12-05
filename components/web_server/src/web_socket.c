@@ -14,6 +14,12 @@
 #include "yandex_auth.h"
 #include "yandex_session.h"
 
+/* Локальные объявления функций из main/audio_player.c
+   (избегаем циклической зависимости main -> web_server) */
+esp_err_t audio_player_start_test_tone(void);
+esp_err_t audio_player_stop_test_tone(void);
+bool audio_player_is_test_tone_active(void);
+
 static const char *TAG = "ws_server";
 
 static httpd_handle_t s_ws_server = NULL;
@@ -632,6 +638,37 @@ static esp_err_t api_command_handler(httpd_req_t *req)
             httpd_resp_set_type(req, "application/json");
             httpd_resp_send(req, "{\"ok\":false,\"error\":\"stop_failed\"}", 38);
         }
+        return ESP_OK;
+    } else if (strstr(uri, "/api/test/tone/start") != NULL) {
+        /* Запустить тестовый тон 440 Гц */
+        ret = audio_player_start_test_tone();
+        if (ret == ESP_OK) {
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_send(req, "{\"ok\":true,\"message\":\"Test tone 440Hz started\"}", 48);
+        } else {
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_send(req, "{\"ok\":false,\"error\":\"tone_start_failed\"}", 41);
+        }
+        return ESP_OK;
+    } else if (strstr(uri, "/api/test/tone/stop") != NULL) {
+        /* Остановить тестовый тон 440 Гц */
+        ret = audio_player_stop_test_tone();
+        if (ret == ESP_OK) {
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_send(req, "{\"ok\":true,\"message\":\"Test tone stopped\"}", 41);
+        } else {
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_send(req, "{\"ok\":false,\"error\":\"tone_stop_failed\"}", 40);
+        }
+        return ESP_OK;
+    } else if (strstr(uri, "/api/test/tone/status") != NULL) {
+        /* Статус тестового тона */
+        bool active = audio_player_is_test_tone_active();
+        char json[64];
+        int len = snprintf(json, sizeof(json),
+                           "{\"ok\":true,\"active\":%s}", active ? "true" : "false");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_send(req, json, len);
         return ESP_OK;
     } else {
         ESP_LOGW(TAG, "Неизвестная команда: %s", uri);

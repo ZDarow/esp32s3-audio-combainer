@@ -11,9 +11,11 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
+#include "driver/i2s_std.h"
 #include "audio_pipeline.h"
 #include "audio_source_manager.h"
 #include "wifi_sta.h"
@@ -25,6 +27,7 @@
 #include "web_socket.h"
 #include "settings.h"
 #include "captive_portal.h"
+#include "audio_player.h"
 
 static const char *TAG = "audio_player";
 
@@ -218,6 +221,219 @@ static void yandex_music_task(void *pvParameters)
         /* Трек закончился или остановлен — отправляем feedback и получаем следующий */
         yandex_session_feedback(track.track_id, true);
     }
+}
+
+/* ============================================================================
+ * Тестовый тон 440 Гц (для проверки железа без сети)
+ * ============================================================================ */
+
+/* Флаг активности тестового тона (управляется через веб-API) */
+static bool g_test_tone_active = false;
+
+/* Задача генерации тестового тона 440 Гц. */
+static void test_tone_task(void *pvParameters)
+{
+    ESP_LOGI(TAG, "Запуск задачи тестового тона 440 Гц");
+
+    /* Инициализировать I2S канал TX */
+    i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_AUTO, I2S_ROLE_MASTER);
+    i2s_chan_handle_t tx_chan;
+    esp_err_t ret = i2s_new_channel(&chan_cfg, &tx_chan, NULL);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Не удалось создать I2S канал: %s", esp_err_to_name(ret));
+        vTaskDelete(NULL);
+        return;
+    }
+
+    /* Настроить стандартный I2S режим */
+    i2s_std_config_t std_cfg = {
+        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(44100),
+        .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
+        .gpio_cfg = {
+            .mclk = AUDIO_I2S_MCLK_GPIO,
+            .bclk = AUDIO_I2S_BCLK_GPIO,
+            .ws   = AUDIO_I2S_WS_GPIO,
+            .dout = AUDIO_I2S_DOUT_GPIO,
+            .din  = GPIO_NUM_NC,
+            .invert_flags = {
+                .mclk_inv = false,
+                .bclk_inv = false,
+                .ws_inv   = false,
+            },
+        },
+    };
+
+    ret = i2s_channel_init_std_mode(tx_chan, &std_cfg);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Не удалось инициализировать I2S стандартный режим: %s", esp_err_to_name(ret));
+        vTaskDelete(NULL);
+        return;
+    }
+
+    ret = i2s_channel_enable(tx_chan);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Не удалось включить I2S канал: %s", esp_err_to_name(ret));
+        vTaskDelete(NULL);
+        return;
+    }
+
+    ESP_LOGI(TAG, "I2S инициализирован: WS=%d, BCLK=%d, DOUT=%d, 44100 Гц, 16 бит, стерео",
+             AUDIO_I2S_WS_GPIO, AUDIO_I2S_BCLK_GPIO, AUDIO_I2S_DOUT_GPIO);
+
+    /* Буфер для записи сэмплов (64 фрейма × 4 байта = 256 байт) */
+    int16_t samples[AUDIO_FRAMES_PER_WRITE * 2];  /* L + R */
+    size_t bytes_written;
+    double phase = 0.0;
+    double phase_step = 2.0 * 3.14159265358979 * AUDIO_TEST_TONE_FREQ / AUDIO_I2S_SAMPLE_RATE;
+
+    ESP_LOGI(TAG, "Тестовый тон 440 Гц запущен (частота=%0.1f Гц, амплитуда=%0.1f)",
+             AUDIO_TEST_TONE_FREQ, AUDIO_TEST_TONE_AMPL);
+
+    while (1) {
+        /* Ждать пока тон активен */
+        if (!g_test_tone_active) {
+            /* Тишина — заполнить нулями */
+            memset(samples, 0, sizeof(samples));
+            i2s_channel_write(tx_chan, samples, sizeof(samples), &bytes_written, portMAX_DELAY);
+            vTaskDelay(pdMS_TO_TICKS(10));
+            continue;
+        }
+
+        /* Генерировать синус 440 Гц */
+        for (int i = 0; i < AUDIO_FRAMES_PER_WRITE; i++) {
+            int16_t sample = (int16_t)(32767.0 * AUDIO_TEST_TONE_AMPL * sin(phase));
+            samples[i * 2]     = sample;  /* Левая часть */
+            samples[i * 2 + 1] = sample;  /* Правая часть */
+            phase += phase_step;
+            if (phase > 2.0 * 3.14159265358979) phase -= 2.0 * 3.14159265358979;
+        }
+
+        i2s_channel_write(tx_chan, samples, sizeof(samples), &bytes_written, portMAX_DELAY);
+    }
+
+    /* Код ниже недостижим */
+    i2s_channel_disable(tx_chan);
+    i2s_del_channel(tx_chan);
+    vTaskDelete(NULL);
+}
+
+/* Запустить тестовый тон 440 Гц */
+esp_err_t audio_player_start_test_tone(void)
+{
+    if (g_test_tone_active) {
+        ESP_LOGW(TAG, "Тестовый тон уже запущен");
+        return ESP_OK;
+    }
+
+    g_test_tone_active = true;
+
+    TaskHandle_t task = NULL;
+    if (xTaskCreate(test_tone_task, "test_tone", 4096, NULL, 5, &task) != pdPASS) {
+        g_test_tone_active = false;
+        ESP_LOGE(TAG, "Не удалось запустить задачу тестового тона: нет памяти");
+        return ESP_ERR_NO_MEM;
+    }
+
+    ESP_LOGI(TAG, "Тестовый тон 440 Гц запущен");
+    return ESP_OK;
+}
+
+/* Остановить тестовый тон 440 Гц */
+esp_err_t audio_player_stop_test_tone(void)
+{
+    if (!g_test_tone_active) {
+        ESP_LOGW(TAG, "Тестовый тон не запущен");
+        return ESP_OK;
+    }
+
+    g_test_tone_active = false;
+    ESP_LOGI(TAG, "Тестовый тон 440 Гц остановлен");
+    return ESP_OK;
+}
+
+/* Проверить, запущен ли тестовый тон */
+bool audio_player_is_test_tone_active(void)
+{
+    return g_test_tone_active;
+}
+
+/* ============================================================================
+ * audio_player_start() — точка входа для проверки железа (P1)
+ *
+ * Инициализирует I2S и запускает воспроизведение тестового тона 440 Гц.
+ * Не требует сети — полностью автономная проверка аудиоконтура.
+ * ============================================================================ */
+void audio_player_start(void)
+{
+    ESP_LOGI(TAG, "audio_player_start(): инициализация I2S и тестовый тон 440 Гц");
+
+    /* Инициализировать I2S канал TX */
+    i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_AUTO, I2S_ROLE_MASTER);
+    i2s_chan_handle_t tx_chan;
+    esp_err_t ret = i2s_new_channel(&chan_cfg, &tx_chan, NULL);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Не удалось создать I2S канал: %s", esp_err_to_name(ret));
+        return;
+    }
+
+    /* Настроить стандартный I2S режим */
+    i2s_std_config_t std_cfg = {
+        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(44100),
+        .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
+        .gpio_cfg = {
+            .mclk = AUDIO_I2S_MCLK_GPIO,
+            .bclk = AUDIO_I2S_BCLK_GPIO,
+            .ws   = AUDIO_I2S_WS_GPIO,
+            .dout = AUDIO_I2S_DOUT_GPIO,
+            .din  = GPIO_NUM_NC,
+            .invert_flags = {
+                .mclk_inv = false,
+                .bclk_inv = false,
+                .ws_inv   = false,
+            },
+        },
+    };
+
+    ret = i2s_channel_init_std_mode(tx_chan, &std_cfg);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Не удалось инициализировать I2S стандартный режим: %s", esp_err_to_name(ret));
+        return;
+    }
+
+    ret = i2s_channel_enable(tx_chan);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Не удалось включить I2S канал: %s", esp_err_to_name(ret));
+        return;
+    }
+
+    ESP_LOGI(TAG, "I2S инициализирован: WS=%d, BCLK=%d, DOUT=%d, 44100 Гц, 16 бит, стерео",
+             AUDIO_I2S_WS_GPIO, AUDIO_I2S_BCLK_GPIO, AUDIO_I2S_DOUT_GPIO);
+
+    /* Буфер для записи сэмплов */
+    int16_t samples[AUDIO_FRAMES_PER_WRITE * 2];  /* L + R */
+    size_t bytes_written;
+    double phase = 0.0;
+    double phase_step = 2.0 * 3.14159265358979 * AUDIO_TEST_TONE_FREQ / AUDIO_I2S_SAMPLE_RATE;
+
+    ESP_LOGI(TAG, "Тестовый тон 440 Гц запущен (частота=%0.1f Гц, амплитуда=%0.1f)",
+             AUDIO_TEST_TONE_FREQ, AUDIO_TEST_TONE_AMPL);
+
+    while (1) {
+        /* Генерировать синус 440 Гц */
+        for (int i = 0; i < AUDIO_FRAMES_PER_WRITE; i++) {
+            int16_t sample = (int16_t)(32767.0 * AUDIO_TEST_TONE_AMPL * sin(phase));
+            samples[i * 2]     = sample;  /* Левая часть */
+            samples[i * 2 + 1] = sample;  /* Правая часть */
+            phase += phase_step;
+            if (phase > 2.0 * 3.14159265358979) phase -= 2.0 * 3.14159265358979;
+        }
+
+        i2s_channel_write(tx_chan, samples, sizeof(samples), &bytes_written, portMAX_DELAY);
+    }
+
+    /* Код ниже недостижим (бесконечный цикл выше) */
+    i2s_channel_disable(tx_chan);
+    i2s_del_channel(tx_chan);
 }
 
 /* Callback на события пайплайна */
