@@ -9,6 +9,8 @@
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "audio_pipeline.h"
+#include "settings.h"
+#include "wifi_sta.h"
 
 static const char *TAG = "ws_server";
 
@@ -16,6 +18,12 @@ static httpd_handle_t s_ws_server = NULL;
 static int s_client_count = 0;
 static void *s_pipeline = NULL;
 #define WS_MAX_CLIENTS 6
+
+/* Дескрипторы клиентских сокетов WebSocket для broadcast */
+static int s_ws_client_fds[WS_MAX_CLIENTS] = { -1, -1, -1, -1, -1, -1 };
+
+/* Текущие настройки (загружаются из NVS) */
+static settings_t s_web_settings;
 
 /* ============================================================================
  * Безопасность веб-UI
@@ -86,7 +94,57 @@ int ws_client_count(void)
     return s_client_count;
 }
 
-/* Установить дескриптор аудиопайплайна для управления воспроизведением. */
+/* Добавить клиентский сокет WebSocket для broadcast */
+static void ws_add_client_fd(int fd)
+{
+    for (int i = 0; i < WS_MAX_CLIENTS; i++) {
+        if (s_ws_client_fds[i] < 0) {
+            s_ws_client_fds[i] = fd;
+            ESP_LOGD(TAG, "Добавлен WebSocket клиент fd=%d в слот %d", fd, i);
+            return;
+        }
+    }
+    ESP_LOGW(TAG, "Не удалось добавить WebSocket клиент fd=%d — все слоты заняты", fd);
+}
+
+/* Удалить клиентский сокет WebSocket */
+static void ws_remove_client_fd(int fd)
+{
+    for (int i = 0; i < WS_MAX_CLIENTS; i++) {
+        if (s_ws_client_fds[i] == fd) {
+            s_ws_client_fds[i] = -1;
+            ESP_LOGD(TAG, "Удалён WebSocket клиент fd=%d из слота %d", fd, i);
+            return;
+        }
+    }
+}
+
+/* Отправить текстовое WebSocket сообщение всем подключённым клиентам */
+static int ws_broadcast_text(const char *data, size_t len)
+{
+    if (s_ws_server == NULL || data == NULL || len == 0) return 0;
+
+    int sent = 0;
+    for (int i = 0; i < WS_MAX_CLIENTS; i++) {
+        int fd = s_ws_client_fds[i];
+        if (fd < 0) continue;
+
+        httpd_ws_frame_t resp_pkt;
+        memset(&resp_pkt, 0, sizeof(resp_pkt));
+        resp_pkt.type = HTTPD_WS_TYPE_TEXT;
+        resp_pkt.payload = (uint8_t *)data;
+        resp_pkt.len = len;
+
+        esp_err_t ret = httpd_ws_send_frame_async(s_ws_server, fd, &resp_pkt);
+        if (ret == ESP_OK) {
+            sent++;
+        } else {
+            ESP_LOGD(TAG, "Не удалось отправить WebSocket клиенту fd=%d: %s", fd, esp_err_to_name(ret));
+            ws_remove_client_fd(fd);
+        }
+    }
+    return sent;
+}
 esp_err_t ws_server_set_pipeline(void *pipeline)
 {
     if (pipeline == NULL) return ESP_ERR_INVALID_ARG;
@@ -367,16 +425,33 @@ static esp_err_t api_status_handler(httpd_req_t *req)
     audio_pipeline_get_volume(s_pipeline, &volume);
     audio_pipeline_get_position(s_pipeline, &position_ms);
 
+    /* Получить настройки из NVS */
+    settings_get(&s_web_settings);
+
+    /* Получить IP и SSID Wi-Fi */
+    esp_ip4_addr_t ip_addr;
+    bool wifi_connected = app_wifi_is_connected();
+    char ip_str[16] = "0.0.0.0";
+    char ssid_str[64] = "—";
+    if (wifi_connected && app_wifi_get_ip(&ip_addr) == ESP_OK) {
+        snprintf(ip_str, sizeof(ip_str), IPSTR, IP2STR(&ip_addr));
+    }
+
     char json[512];
     int len = snprintf(json, sizeof(json),
         "{\"player\":{\"playing\":%s,\"paused\":%s,\"volume\":%d,\"position_ms\":%lu,\"title\":\"KEXP Seattle\",\"artist\":\"—\",\"album\":\"—\",\"url\":\"\"},"
-        "\"wifi\":{\"connected\":true,\"ssid\":\"Keenetic\",\"ip\":\"192.168.1.133\",\"rssi\":-42},"
-        "\"settings\":{\"brightness\":70,\"language\":0,\"sleep_timer\":false,\"sleep_minutes\":0},"
+        "\"wifi\":{\"connected\":%s,\"ssid\":\"%s\",\"ip\":\"%s\",\"rssi\":-42},"
+        "\"settings\":{\"brightness\":%d,\"language\":%d,\"sleep_timer\":%s,\"sleep_minutes\":%lu},"
         "\"capabilities\":{\"internet_radio\":true,\"dlna\":true,\"yandex_music\":true,\"file_playback\":false,\"fm\":false,\"bluetooth\":false,\"max_volume\":100},"
         "\"list\":{\"count\":0}}",
         state == AUDIO_STATE_PLAYING ? "true" : "false",
         state == AUDIO_STATE_PAUSED ? "true" : "false",
-        volume, (unsigned long)position_ms);
+        volume, (unsigned long)position_ms,
+        wifi_connected ? "true" : "false",
+        ssid_str, ip_str,
+        s_web_settings.brightness, s_web_settings.language,
+        s_web_settings.sleep_timer ? "true" : "false",
+        (unsigned long)s_web_settings.sleep_minutes);
     httpd_resp_set_type(req, "application/json");
     httpd_resp_send(req, json, len);
     return ESP_OK;
@@ -417,10 +492,83 @@ static esp_err_t api_command_handler(httpd_req_t *req)
                     if (vol >= 0 && vol <= 100) {
                         ret = audio_pipeline_set_volume(s_pipeline, vol);
                         ESP_LOGI(TAG, "Команда set_volume=%d: %s", vol, esp_err_to_name(ret));
+                        /* Сохраняем громкость в настройки */
+                        if (ret == ESP_OK) {
+                            settings_get(&s_web_settings);
+                            s_web_settings.volume = vol;
+                            settings_set(&s_web_settings);
+                        }
                     } else {
                         ESP_LOGW(TAG, "Неверное значение громкости: %s", vol_param);
                         httpd_resp_set_type(req, "application/json");
                         httpd_resp_send(req, "{\"ok\":false,\"error\":\"invalid_volume\"}", 41);
+                        return ESP_OK;
+                    }
+                }
+            }
+        }
+    } else if (strstr(uri, "/api/command/set_brightness") != NULL) {
+        char query_buf[64] = {0};
+        size_t query_len = httpd_req_get_url_query_len(req) + 1;
+        if (query_len > 1 && query_len <= sizeof(query_buf)) {
+            if (httpd_req_get_url_query_str(req, query_buf, sizeof(query_buf)) == ESP_OK) {
+                char val_param[8] = {0};
+                if (httpd_query_key_value(query_buf, "val", val_param, sizeof(val_param)) == ESP_OK) {
+                    int val = atoi(val_param);
+                    if (val >= 0 && val <= 100) {
+                        settings_get(&s_web_settings);
+                        s_web_settings.brightness = val;
+                        ret = settings_set(&s_web_settings);
+                        ESP_LOGI(TAG, "Команда set_brightness=%d: %s", val, esp_err_to_name(ret));
+                    } else {
+                        ESP_LOGW(TAG, "Неверное значение яркости: %s", val_param);
+                        httpd_resp_set_type(req, "application/json");
+                        httpd_resp_send(req, "{\"ok\":false,\"error\":\"invalid_brightness\"}", 42);
+                        return ESP_OK;
+                    }
+                }
+            }
+        }
+    } else if (strstr(uri, "/api/command/set_language") != NULL) {
+        char query_buf[64] = {0};
+        size_t query_len = httpd_req_get_url_query_len(req) + 1;
+        if (query_len > 1 && query_len <= sizeof(query_buf)) {
+            if (httpd_req_get_url_query_str(req, query_buf, sizeof(query_buf)) == ESP_OK) {
+                char val_param[8] = {0};
+                if (httpd_query_key_value(query_buf, "val", val_param, sizeof(val_param)) == ESP_OK) {
+                    int val = atoi(val_param);
+                    if (val >= 0 && val <= 1) {
+                        settings_get(&s_web_settings);
+                        s_web_settings.language = val;
+                        ret = settings_set(&s_web_settings);
+                        ESP_LOGI(TAG, "Команда set_language=%d: %s", val, esp_err_to_name(ret));
+                    } else {
+                        ESP_LOGW(TAG, "Неверное значение языка: %s", val_param);
+                        httpd_resp_set_type(req, "application/json");
+                        httpd_resp_send(req, "{\"ok\":false,\"error\":\"invalid_language\"}", 42);
+                        return ESP_OK;
+                    }
+                }
+            }
+        }
+    } else if (strstr(uri, "/api/command/set_sleep_timer") != NULL) {
+        char query_buf[64] = {0};
+        size_t query_len = httpd_req_get_url_query_len(req) + 1;
+        if (query_len > 1 && query_len <= sizeof(query_buf)) {
+            if (httpd_req_get_url_query_str(req, query_buf, sizeof(query_buf)) == ESP_OK) {
+                char val_param[8] = {0};
+                if (httpd_query_key_value(query_buf, "val", val_param, sizeof(val_param)) == ESP_OK) {
+                    int val = atoi(val_param);
+                    if (val >= 0) {
+                        settings_get(&s_web_settings);
+                        s_web_settings.sleep_timer = (val > 0);
+                        s_web_settings.sleep_minutes = (uint32_t)val;
+                        ret = settings_set(&s_web_settings);
+                        ESP_LOGI(TAG, "Команда set_sleep_timer=%d: %s", val, esp_err_to_name(ret));
+                    } else {
+                        ESP_LOGW(TAG, "Неверное значение таймера сна: %s", val_param);
+                        httpd_resp_set_type(req, "application/json");
+                        httpd_resp_send(req, "{\"ok\":false,\"error\":\"invalid_sleep_timer\"}", 43);
                         return ESP_OK;
                     }
                 }
@@ -454,10 +602,13 @@ static const httpd_uri_t uri_handlers[] = {
     { .uri = "/api/command/pause", .method = HTTP_POST, .handler = api_command_handler, .user_ctx = NULL },
     { .uri = "/api/command/stop", .method = HTTP_POST, .handler = api_command_handler, .user_ctx = NULL },
     { .uri = "/api/command/set_volume", .method = HTTP_POST, .handler = api_command_handler, .user_ctx = NULL },
+    { .uri = "/api/command/set_brightness", .method = HTTP_POST, .handler = api_command_handler, .user_ctx = NULL },
+    { .uri = "/api/command/set_language", .method = HTTP_POST, .handler = api_command_handler, .user_ctx = NULL },
+    { .uri = "/api/command/set_sleep_timer", .method = HTTP_POST, .handler = api_command_handler, .user_ctx = NULL },
     { .uri = "/ws", .method = HTTP_GET, .handler = ws_handler, .is_websocket = true, .user_ctx = NULL },
 };
 
-#define MAX_URI_HANDLERS 9
+#define MAX_URI_HANDLERS 12
 
 esp_err_t ws_server_start(void)
 {
@@ -506,6 +657,14 @@ esp_err_t ws_server_start(void)
 
     ESP_LOGI(TAG, "HTTP сервер запущен на порту %d, зарегистрировано %zu URI обработчиков",
              config.server_port, sizeof(uri_handlers) / sizeof(uri_handlers[0]));
+
+    /* Загрузить настройки из NVS */
+    settings_get(&s_web_settings);
+    ESP_LOGI(TAG, "Настройки загружены: яркость=%d, язык=%d, сон=%s(%dмин), громкость=%d",
+             s_web_settings.brightness, s_web_settings.language,
+             s_web_settings.sleep_timer ? "вкл" : "выкл", s_web_settings.sleep_minutes,
+             s_web_settings.volume);
+
     return ESP_OK;
 }
 
@@ -519,8 +678,12 @@ esp_err_t ws_server_start(void)
 static esp_err_t ws_handler(httpd_req_t *req)
 {
     if (req->method == HTTP_GET) {
-        /* Пред-handshake: просто разрешаем подключение */
-        ESP_LOGD(TAG, "WebSocket пред-handshake для %s", req->uri);
+        /* Пред-handshake: добавляем клиентский сокет для broadcast */
+        int client_fd = httpd_req_to_sockfd(req);
+        if (client_fd >= 0) {
+            ws_add_client_fd(client_fd);
+        }
+        ESP_LOGD(TAG, "WebSocket пред-handshake для %s, fd=%d", req->uri, client_fd);
         return ESP_OK;
     }
 
@@ -533,7 +696,13 @@ static esp_err_t ws_handler(httpd_req_t *req)
 
     esp_err_t ret = httpd_ws_recv_frame(req, &ws_pkt, 128);
     if (ret != ESP_OK) {
-        ESP_LOGD(TAG, "httpd_ws_recv_frame не удалось: %s", esp_err_to_name(ret));
+        /* Клиент отключился — удаляем его сокет */
+        int client_fd = httpd_req_to_sockfd(req);
+        if (client_fd >= 0) {
+            ws_remove_client_fd(client_fd);
+        }
+        ESP_LOGD(TAG, "httpd_ws_recv_frame не удалось: %s, удалён клиент fd=%d",
+                 esp_err_to_name(ret), client_fd);
         return ret;
     }
 
@@ -589,20 +758,6 @@ esp_err_t ws_server_stop(void)
 bool ws_server_is_running(void)
 {
     return s_ws_server != NULL;
-}
-
-/* Отправить текстовое WebSocket сообщение всем подключённым клиентам. */
-static int ws_broadcast_text(const char *data, size_t len)
-{
-    if (s_ws_server == NULL || data == NULL || len == 0) return 0;
-
-    /* httpd_server не имеет прямого API для broadcast всем клиентам.
-       В ESP-IDF esp_http_server WebSocket клиенты отслеживаются через
-       сокеты сервера. Для MVP используем простой подход:
-       отправка на первый доступный сокет или заглушка. */
-    ESP_LOGD(TAG, "Broadcast WebSocket (%u байт): %.64s",
-             (unsigned int)len, data);
-    return 1; /* Заглушка — в реальности нужно отслеживать клиентские сокеты */
 }
 
 int ws_section_broadcast(ws_section_t section, const char *json, size_t json_len)

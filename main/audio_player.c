@@ -23,6 +23,7 @@
 #include "yandex_catalog.h"
 #include "ota_update.h"
 #include "web_socket.h"
+#include "settings.h"
 
 static const char *TAG = "audio_player";
 
@@ -236,6 +237,13 @@ void app_main(void)
         /* 2. Запустить веб-сервер ПЕРЕД DLNA и аудиопайплайном,
            чтобы он получил память первым */
         ESP_LOGI(TAG, "Свободная куча перед веб-сервером: %d байт", esp_get_free_heap_size());
+
+        /* Инициализировать настройки (NVS) перед запуском веб-сервера */
+        ret = settings_init();
+        if (ret != ESP_OK) {
+            ESP_LOGW(TAG, "Не удалось инициализировать настройки: %s", esp_err_to_name(ret));
+        }
+
         esp_err_t ws_ret = ws_server_start();
         if (ws_ret != ESP_OK) {
             ESP_LOGW(TAG, "Веб-сервер не запущен: %s", esp_err_to_name(ws_ret));
