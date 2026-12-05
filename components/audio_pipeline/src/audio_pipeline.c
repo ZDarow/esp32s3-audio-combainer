@@ -62,7 +62,7 @@ static const char *TAG = "audio_pipeline";
 #define EVENT_QUEUE_SIZE        10
 
 /* Стек задачи декодера — во внутренней RAM (избегаем PSRAM-стек из-за flash-op deadlock) */
-#define DECODER_TASK_STACK      (8 * 1024)
+#define DECODER_TASK_STACK      (16 * 1024)
 #define DECODER_TASK_PRIO       5
 
 /* Стек задачи HTTP stream — может быть в PSRAM (низкий приоритет, кратковременная работа) */
@@ -557,21 +557,36 @@ static size_t decoder_decode(decoder_state_t *dec, const uint8_t *in_data,
         /* Скопировать входящие данные в буфер накопления */
         size_t free_space = dec->mp3_buf_size - dec->mp3_buf_len;
         size_t copy_size = in_size < free_space ? in_size : free_space;
-        memcpy(dec->mp3_buf + dec->mp3_buf_len, in_data, copy_size);
-        dec->mp3_buf_len += copy_size;
+        if (copy_size > 0) {
+            memcpy(dec->mp3_buf + dec->mp3_buf_len, in_data, copy_size);
+            dec->mp3_buf_len += copy_size;
+        }
 
         /* Если буфер заполнился полностью, сдвинуть данные в начало */
         if (dec->mp3_buf_len >= dec->mp3_buf_size) {
-            memmove(dec->mp3_buf, dec->mp3_buf, dec->mp3_buf_len);
+            memmove(dec->mp3_buf, dec->mp3_buf + dec->mp3_buf_len - dec->mp3_buf_size,
+                    dec->mp3_buf_size);
         }
 
         mp3d_sample_t pcm[MINIMP3_MAX_SAMPLES_PER_FRAME * MINIMP3_MAX_CHANNELS];
         mp3dec_frame_info_t info;
         size_t total_out = 0;
         size_t consumed = 0;
+        int failed_attempts = 0;
 
         /* Пытаться декодировать фреймы пока есть данные */
-        while (dec->mp3_buf_len - consumed >= HDR_SIZE) {
+        while (consumed < dec->mp3_buf_len &&
+               dec->mp3_buf_len - consumed >= HDR_SIZE &&
+               failed_attempts < 10) {
+            /* Проверка MP3 синхрослова: первые байты должны быть 0xFF 0xFx */
+            if ((dec->mp3_buf[consumed] & 0xFF) != 0xFF ||
+                (dec->mp3_buf[consumed + 1] & 0xF0) != 0xF0) {
+                /* Не валидный MP3 кадр — пропустить байт и искать синхронизацию */
+                consumed++;
+                failed_attempts++;
+                continue;
+            }
+
             int samples = mp3dec_decode_frame(&dec->mp3dec,
                                                dec->mp3_buf + consumed,
                                                dec->mp3_buf_len - consumed,
@@ -581,17 +596,21 @@ static size_t decoder_decode(decoder_state_t *dec, const uint8_t *in_data,
                 if (consumed == 0) {
                     /* Пропустить один байт и попытаться найти синхронизацию */
                     consumed++;
+                    failed_attempts++;
                     continue;
                 } else {
                     break;
                 }
             }
+            failed_attempts = 0; /* Успешное декодирование — сбросить счётчик ошибок */
 
             /* Скопировать декодированные PCM сэмплы в выходной буфер */
-            size_t pcm_bytes = samples * info.channels * sizeof(int16_t);
+            size_t pcm_bytes = (size_t)samples * info.channels * sizeof(int16_t);
             size_t remaining_out = out_capacity - total_out;
             if (pcm_bytes > remaining_out) pcm_bytes = remaining_out;
-            memcpy(out_data + total_out / sizeof(int16_t), pcm, pcm_bytes);
+            if (pcm_bytes > 0) {
+                memcpy(out_data + total_out, pcm, pcm_bytes);
+            }
             total_out += pcm_bytes;
 
             consumed += info.frame_bytes;
@@ -600,6 +619,14 @@ static size_t decoder_decode(decoder_state_t *dec, const uint8_t *in_data,
             dec->bitrate = info.bitrate_kbps;
 
             if (total_out >= out_capacity) break;
+        }
+
+        /* Если слишком много неудачных попыток — сбросить буфер */
+        if (failed_attempts >= 10) {
+            ESP_LOGW(TAG, "Слишком много неудачных попыток декодирования MP3, сброс буфера");
+            dec->mp3_buf_len = 0;
+            mp3dec_init(&dec->mp3dec);
+            return 0;
         }
 
         /* Сдвинуть неиспользованные данные в начало буфера */
@@ -1022,7 +1049,7 @@ static void decoder_task(void *pvParameters)
 
         /* Декодировать (для WAV/PCM - просто копирование) */
         size_t decoded = decoder_decode(pl->decoder, (const uint8_t *)samples,
-                                         read, samples, write_size / sizeof(int16_t));
+                                         read, samples, write_size);
         if (decoded == 0) continue;
 
         /* Применить громкость (цифровой gain) */
