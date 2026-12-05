@@ -545,3 +545,9 @@ OTA: ESP_ERR_INVALID_STATE при ota_update_init() — требует Investiga
   * MP3 декодер minimp3 интегрирован и работает (KEXP Seattle играет).
 - Все 6 обязательных файлов в .kilo/docs/ актуальны: APPROVED_PLAN.md, WORK_LOG.md, PROBLEMS.md, CONFLICTS_FIXED.md, DECISIONS.md, PLAN_CHANGES.md.
 - Изменённые файлы: .kilo/docs/WORK_LOG.md (эта запись), ERRORS_SUMMARY.md.
+
+## [2026-12-05] Удаление упоминаний о работе на удаленном сервере
+- Удалён файл INSTRUCTION_SERVER.md (инструкция по SSH на 79.137.199.80, пользователь radio)
+- Убраны упоминания origin/main, 79.137.199.80, radio@ из WORK_LOG.md, APPROVED_PLAN.md, DECISIONS.md, Audit_0.3.md
+- Изменения закоммичены (fc97410) и отправлены на GitHub (origin/main)
+- Репозиторий синхронизирован, нет незакоммиченных изменений
