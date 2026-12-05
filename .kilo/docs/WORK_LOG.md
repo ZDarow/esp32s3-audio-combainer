@@ -551,3 +551,13 @@ OTA: ESP_ERR_INVALID_STATE при ota_update_init() — требует Investiga
 - Убраны упоминания origin/main, 79.137.199.80, radio@ из WORK_LOG.md, APPROVED_PLAN.md, DECISIONS.md, Audit_0.3.md
 - Изменения закоммичены (fc97410) и отправлены на GitHub (origin/main)
 - Репозиторий синхронизирован, нет незакоммиченных изменений
+
+## [2026-12-05] Сохранение настроек веб-интерфейса в NVS
+- Создан компонент components/settings с хранением настроек в NVS (яркость, язык, таймер сна, громкость)
+- Добавлены endpoints: POST /api/command/set_brightness, set_language, set_sleep_timer
+- Заменены захардкоженные значения на реальные из NVS в api_status_handler
+- Реализован WebSocket broadcast с отслеживанием клиентских сокетов (httpd_ws_send_frame_async)
+- Настройки сохраняются между перезагрузками через ESP-IDF NVS
+- Проверено через curl: все параметры меняются и сохраняются корректно
+- Изменённые файлы: components/settings/ (новый), components/web_server/CMakeLists.txt, components/web_server/src/web_socket.c, main/CMakeLists.txt, main/audio_player.c
+- Коммит 1fb8a00 отправлен на GitHub (origin/main)
