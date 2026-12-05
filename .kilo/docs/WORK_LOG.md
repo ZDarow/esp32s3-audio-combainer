@@ -574,3 +574,13 @@ OTA: ESP_ERR_INVALID_STATE при ota_update_init() — требует Investiga
 - Изменённые файлы: components/captive_portal/ (новый), components/wifi_sta/include/wifi_sta.h, components/wifi_sta/src/wifi_sta.c, main/CMakeLists.txt, main/audio_player.c
 - Коммит 1af6ba8 отправлен на GitHub (origin/main)
 - Плата прошита, captive portal запущен и ожидает настройки Wi-Fi
+
+## [2026-12-05] Увеличение раздела factory до 3 МБ
+- factory: 2 МБ → 3 МБ (0x200000 → 0x300000) в partitions.csv
+- ota_0: 0x220000 → 0x320000 (выровнено по 64 КБ для app-раздела)
+- ota_1: 0x420000 → 0x520000 (выровнено по 64 КБ)
+- spiffs: 0x620000/0x9E0000 → 0x720000/0x8E0000 (уменьшен с 10.3 МБ до 9.1 МБ)
+- Все разделы помещаются в 16 МБ флеша (конец spiffs = 0x1000000)
+- Прошивка пересобрана и загружена на плату, captive portal работает корректно
+- Изменённые файлы: partitions.csv
+- Коммит 8620f38 отправлен на GitHub (origin/main)
