@@ -143,6 +143,83 @@ static esp_err_t yandex_stop_playback(void)
     return ESP_OK;
 }
 
+/* Задача ротации треков Яндекс.Музыки.
+ * Получает треки из сессии и передаёт их в аудиопайплайн. */
+static void yandex_music_task(void *pvParameters)
+{
+    ESP_LOGI(TAG, "Задача Яндекс.Музыки запущена");
+
+    /* Создаём сессию */
+    if (!yandex_session_create()) {
+        ESP_LOGE(TAG, "Не удалось создать сессию Яндекс.Музыки");
+        vTaskDelete(NULL);
+        return;
+    }
+
+    while (1) {
+        yandex_session_track_t track;
+        if (!yandex_session_next_track(&track)) {
+            ESP_LOGW(TAG, "Не удалось получить трек, сессия исчерпана или ошибка");
+            vTaskDelay(pdMS_TO_TICKS(5000));
+            /* Пробуем создать новую сессию */
+            yandex_session_stop();
+            vTaskDelay(pdMS_TO_TICKS(2000));
+            if (!yandex_session_create()) {
+                ESP_LOGE(TAG, "Не удалось создать новую сессию Яндекс.Музыки");
+                vTaskDelay(pdMS_TO_TICKS(10000));
+                continue;
+            }
+            continue;
+        }
+
+        /* Переключаем источник на Яндекс.Музыку */
+        audio_source_result_t src_ret = audio_source_manager_start(&g_source_manager,
+                                                                    AUDIO_SOURCE_YANDEX);
+        if (src_ret == AUDIO_SOURCE_BUSY) {
+            audio_source_t active = audio_source_manager_active(&g_source_manager);
+            audio_source_manager_stop(&g_source_manager, active);
+            src_ret = audio_source_manager_start(&g_source_manager, AUDIO_SOURCE_YANDEX);
+        }
+        if (src_ret != AUDIO_SOURCE_OK) {
+            ESP_LOGE(TAG, "Не удалось переключить источник на Яндекс.Музыку");
+            vTaskDelay(pdMS_TO_TICKS(5000));
+            continue;
+        }
+
+        /* Устанавливаем трек и начинаем воспроизведение */
+        esp_err_t ret = audio_pipeline_set_track(g_pipeline, track.url);
+        if (ret != ESP_OK) {
+            ESP_LOGE(TAG, "Не удалось установить трек: %s", esp_err_to_name(ret));
+            audio_source_manager_stop(&g_source_manager, AUDIO_SOURCE_YANDEX);
+            vTaskDelay(pdMS_TO_TICKS(5000));
+            continue;
+        }
+
+        ret = audio_pipeline_play(g_pipeline);
+        if (ret != ESP_OK) {
+            ESP_LOGE(TAG, "Не удалось начать воспроизведение: %s", esp_err_to_name(ret));
+            audio_source_manager_stop(&g_source_manager, AUDIO_SOURCE_YANDEX);
+            vTaskDelay(pdMS_TO_TICKS(5000));
+            continue;
+        }
+
+        ESP_LOGI(TAG, "Яндекс.Музыка играет: %s - %s", track.artist, track.title);
+
+        /* Ждём пока трек играет (пока состояние PLAYING) */
+        while (1) {
+            audio_state_t state;
+            audio_pipeline_get_state(g_pipeline, &state);
+            if (state != AUDIO_STATE_PLAYING) {
+                break;
+            }
+            vTaskDelay(pdMS_TO_TICKS(2000));
+        }
+
+        /* Трек закончился или остановлен — отправляем feedback и получаем следующий */
+        yandex_session_feedback(track.track_id, true);
+    }
+}
+
 /* Callback на события пайплайна */
 static void audio_event_handler(audio_event_t event, const void *data,
                                  size_t data_size, void *ctx)
@@ -316,6 +393,18 @@ void app_main(void)
     ret = audio_source_manager_start(&g_source_manager, AUDIO_SOURCE_INTERNET_RADIO);
     if (ret != ESP_OK) {
         ESP_LOGW(TAG, "Не удалось пометить источник как активный: %s", esp_err_to_name(ret));
+    }
+
+    /* Запустить задачу Яндекс.Музыки (требует авторизации через OAuth) */
+    if (yandex_auth_is_authorized()) {
+        TaskHandle_t yandex_task = NULL;
+        if (xTaskCreate(yandex_music_task, "yandex_music", 4096, NULL, 4, &yandex_task) == pdPASS) {
+            ESP_LOGI(TAG, "Задача Яндекс.Музыки запущена");
+        } else {
+            ESP_LOGW(TAG, "Не удалось запустить задачу Яндекс.Музыки: нет памяти");
+        }
+    } else {
+        ESP_LOGI(TAG, "Яндекс.Музыка не авторизована, задача не запущена");
     }
 
     ESP_LOGI(TAG, "Аудиопайплайн создан, начинаем воспроизведение...");

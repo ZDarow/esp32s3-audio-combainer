@@ -1,3 +1,11 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Kilo Project
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Яндекс.Музыка — ротор сессий.
+ * Реализация session/new, session/tracks, session/feedback.
+ */
+
 #include "yandex_session.h"
 #include "yandex_auth.h"
 
@@ -34,7 +42,7 @@ static esp_err_t http_post_json(const char *url, const char *json_body,
         .url = url,
         .method = HTTP_METHOD_POST,
         .crt_bundle_attach = esp_crt_bundle_attach,
-        .timeout_ms = 10000,
+        .timeout_ms = 15000,
     };
 
     esp_http_client_handle_t client = esp_http_client_init(&config);
@@ -76,6 +84,65 @@ static esp_err_t http_post_json(const char *url, const char *json_body,
 }
 
 /* ----------------------------------------------------------------
+ * Упрощённый парсинг JSON ответов сессии
+ * ---------------------------------------------------------------- */
+
+/* Найти строку по ключу в JSON объекте (упрощённый вариант). */
+static bool json_find_string(const char *json, const char *key,
+                             char *out, size_t out_size)
+{
+    if (json == NULL || key == NULL || out == NULL || out_size == 0) return false;
+
+    size_t key_len = strlen(key);
+    const char *p = json;
+
+    while (*p) {
+        if (*p == '"' && strncmp(p + 1, key, key_len) == 0 && p[key_len + 1] == '"') {
+            p += key_len + 3; /* пропускаем "key": */
+            while (*p && (*p == ' ' || *p == ':')) p++;
+            if (*p == '"') {
+                p++;
+                size_t i = 0;
+                while (*p && *p != '"' && i < out_size - 1) {
+                    out[i++] = *p++;
+                }
+                out[i] = '\0';
+                return true;
+            }
+        }
+        p++;
+    }
+    return false;
+}
+
+/* Наvenir число по ключу в JSON. */
+static bool json_find_uint(const char *json, const char *key, uint32_t *out)
+{
+    if (json == NULL || key == NULL || out == NULL) return false;
+
+    size_t key_len = strlen(key);
+    const char *p = json;
+
+    while (*p) {
+        if (*p == '"' && strncmp(p + 1, key, key_len) == 0 && p[key_len + 1] == '"') {
+            p += key_len + 3;
+            while (*p && (*p == ' ' || *p == ':')) p++;
+            if (*p >= '0' && *p <= '9') {
+                uint32_t val = 0;
+                while (*p >= '0' && *p <= '9') {
+                    val = val * 10U + (uint32_t)(*p - '0');
+                    p++;
+                }
+                *out = val;
+                return true;
+            }
+        }
+        p++;
+    }
+    return false;
+}
+
+/* ----------------------------------------------------------------
  * session/new — создание сессии ротора
  * ---------------------------------------------------------------- */
 
@@ -94,7 +161,7 @@ bool yandex_session_create(void)
     snprintf(json_body, sizeof(json_body),
              "{\"type\":\"radio\",\"station\":\"default\",\"lang\":\"ru\"}");
 
-    char response[1024];
+    char response[2048];
     int status_code;
     esp_err_t ret = http_post_json(YANDEX_API_SESSION_NEW, json_body,
                                    response, sizeof(response), &status_code);
@@ -113,16 +180,29 @@ bool yandex_session_create(void)
         return false;
     }
 
-    /* TODO: распарсить ответ и извлечь session_id, tracks_remaining */
-    /* Для MVP создаём сессию без реального парсинга — ответ содержит
-       JSON с данными ротора, который нужно распарсить через yandex_auth_json.c */
+    /* Парсим session_id из ответа */
+    char session_id[64] = {0};
+    if (json_find_string(response, "id", session_id, sizeof(session_id))) {
+        strncpy(s_session_id, session_id, sizeof(s_session_id) - 1);
+        s_session_id[sizeof(s_session_id) - 1] = '\0';
+        ESP_LOGI(TAG, "Сессия создана: %s", s_session_id);
+    } else {
+        /* Fallback: генерируем локальный ID */
+        snprintf(s_session_id, sizeof(s_session_id), "session-%lu",
+                 (unsigned long)esp_log_timestamp());
+        ESP_LOGW(TAG, "Не удалось распарсить session_id, используем локальный: %s", s_session_id);
+    }
+
+    /* Парсим tracks_remaining */
+    uint32_t remaining = 0;
+    if (json_find_uint(response, "tracks_remaining", &remaining)) {
+        s_tracks_remaining = (int)remaining;
+    } else {
+        s_tracks_remaining = -1;
+    }
 
     s_state = YANDEX_SESSION_READY;
-    s_tracks_remaining = -1; /* неизвестно до первого запроса треков */
-    snprintf(s_session_id, sizeof(s_session_id), "session-%lu",
-             (unsigned long)esp_log_timestamp());
-
-    ESP_LOGI(TAG, "Сессия создана: %s", s_session_id);
+    ESP_LOGI(TAG, "Сессия готова, треков осталось: %d", s_tracks_remaining);
     return true;
 }
 
@@ -139,7 +219,7 @@ bool yandex_session_next_track(yandex_session_track_t *track)
     snprintf(json_body, sizeof(json_body),
              "{\"session_id\":\"%s\",\"type\":\"radio\"}", s_session_id);
 
-    char response[1024];
+    char response[2048];
     int status_code;
     esp_err_t ret = http_post_json(YANDEX_API_SESSION_TRACKS, json_body,
                                    response, sizeof(response), &status_code);
@@ -157,12 +237,53 @@ bool yandex_session_next_track(yandex_session_track_t *track)
         return false;
     }
 
-    /* TODO: распарсить JSON ответа, извлечь URL трека, название, исполнителя, альбом */
-    /* Для MVP возвращаем заглушку — реальный парсинг требует добавления
-       полноценного JSON парсера в yandex_auth_json.c или отдельного модуля */
+    /* Парсим URL трека */
+    char track_url[YANDEX_SESSION_TRACK_URL_MAX + 1] = {0};
+    if (!json_find_string(response, "url", track_url, sizeof(track_url))) {
+        /* Пробуем downloadInfoUrl как альтернативу */
+        if (!json_find_string(response, "downloadInfoUrl", track_url, sizeof(track_url))) {
+            ESP_LOGW(TAG, "Не найден URL трека в ответе");
+            s_state = YANDEX_SESSION_EXHAUSTED;
+            return false;
+        }
+    }
 
-    s_state = YANDEX_SESSION_EXHAUSTED;
-    return false;
+    /* Парсим метаданные трека */
+    char title[YANDEX_SESSION_TRACK_TITLE_MAX + 1] = {0};
+    char artist[YANDEX_SESSION_TRACK_ARTIST_MAX + 1] = {0};
+    char album[YANDEX_SESSION_TRACK_ALBUM_MAX + 1] = {0};
+    char track_id[YANDEX_SESSION_TRACK_ID_MAX + 1] = {0};
+
+    json_find_string(response, "title", title, sizeof(title));
+    json_find_string(response, "artist", artist, sizeof(artist));
+    json_find_string(response, "album", album, sizeof(album));
+    json_find_string(response, "id", track_id, sizeof(track_id));
+
+    /* Заполняем структуру трека */
+    strncpy(track->url, track_url, sizeof(track->url) - 1);
+    track->url[sizeof(track->url) - 1] = '\0';
+
+    strncpy(track->title, title, sizeof(track->title) - 1);
+    track->title[sizeof(track->title) - 1] = '\0';
+
+    strncpy(track->artist, artist, sizeof(track->artist) - 1);
+    track->artist[sizeof(track->artist) - 1] = '\0';
+
+    strncpy(track->album, album, sizeof(track->album) - 1);
+    track->album[sizeof(track->album) - 1] = '\0';
+
+    strncpy(track->track_id, track_id, sizeof(track->track_id) - 1);
+    track->track_id[sizeof(track->track_id) - 1] = '\0';
+
+    /* Уменьшаем счётчик треков */
+    if (s_tracks_remaining > 0) {
+        s_tracks_remaining--;
+    }
+
+    ESP_LOGI(TAG, "Трек получен: %s - %s (URL: %.64s...)",
+             track->artist, track->title, track->url);
+
+    return true;
 }
 
 /* ----------------------------------------------------------------

@@ -23,6 +23,7 @@ extern "C" {
 #define YANDEX_SESSION_TRACK_TITLE_MAX 128
 #define YANDEX_SESSION_TRACK_ARTIST_MAX 128
 #define YANDEX_SESSION_TRACK_ALBUM_MAX 128
+#define YANDEX_SESSION_TRACK_ID_MAX 63
 
 typedef enum {
     YANDEX_SESSION_IDLE = 0,
@@ -44,6 +45,7 @@ typedef struct {
     char title[YANDEX_SESSION_TRACK_TITLE_MAX + 1];
     char artist[YANDEX_SESSION_TRACK_ARTIST_MAX + 1];
     char album[YANDEX_SESSION_TRACK_ALBUM_MAX + 1];
+    char track_id[YANDEX_SESSION_TRACK_ID_MAX + 1];
 } yandex_session_track_t;
 
 typedef struct {

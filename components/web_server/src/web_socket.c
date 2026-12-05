@@ -11,6 +11,8 @@
 #include "audio_pipeline.h"
 #include "settings.h"
 #include "wifi_sta.h"
+#include "yandex_auth.h"
+#include "yandex_session.h"
 
 static const char *TAG = "ws_server";
 
@@ -574,6 +576,63 @@ static esp_err_t api_command_handler(httpd_req_t *req)
                 }
             }
         }
+    } else if (strstr(uri, "/api/yandex/auth/begin") != NULL) {
+        /* Начать OAuth Device Flow для Яндекс.Музыки */
+        ret = yandex_auth_begin();
+        if (ret == ESP_OK) {
+            yandex_auth_start_poll_task();
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_send(req, "{\"ok\":true,\"message\":\"OAuth Device Flow started\"}", 45);
+        } else if (ret == ESP_ERR_INVALID_STATE && yandex_auth_is_authorized()) {
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_send(req, "{\"ok\":true,\"message\":\"Already authorized\"}", 41);
+        } else {
+            ESP_LOGE(TAG, "Не удалось начать авторизацию Яндекс.Музыки: %s", esp_err_to_name(ret));
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_send(req, "{\"ok\":false,\"error\":\"auth_begin_failed\"}", 39);
+        }
+        return ESP_OK;
+    } else if (strstr(uri, "/api/yandex/auth/cancel") != NULL) {
+        /* Отменить авторизацию */
+        ret = yandex_auth_cancel();
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_send(req, "{\"ok\":true}", 11);
+        return ESP_OK;
+    } else if (strstr(uri, "/api/yandex/auth/status") != NULL) {
+        /* Статус авторизации и сессии */
+        yandex_auth_status_t auth_status = yandex_auth_get_status();
+        yandex_session_status_t session_status = yandex_session_get_status();
+        char json[256];
+        int len = snprintf(json, sizeof(json),
+            "{\"authorized\":%s,\"auth_state\":%d,\"auth_error\":%d,\"user_code\":\"%s\","
+            "\"session_state\":%d,\"session_error\":%d,\"tracks_remaining\":%d}",
+            yandex_auth_is_authorized() ? "true" : "false",
+            (int)auth_status.state, (int)auth_status.error, auth_status.user_code,
+            (int)session_status.state, (int)session_status.error, session_status.tracks_remaining);
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_send(req, json, len);
+        return ESP_OK;
+    } else if (strstr(uri, "/api/yandex/play") != NULL) {
+        /* Начать воспроизведение Яндекс.Музыки (задача уже запущена в app_main) */
+        if (yandex_auth_is_authorized()) {
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_send(req, "{\"ok\":true,\"message\":\"Yandex Music task running\"}", 46);
+        } else {
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_send(req, "{\"ok\":false,\"error\":\"not_authorized\"}", 40);
+        }
+        return ESP_OK;
+    } else if (strstr(uri, "/api/yandex/stop") != NULL) {
+        /* Остановить воспроизведение Яндекс.Музыки */
+        ret = audio_pipeline_stop(s_pipeline);
+        if (ret == ESP_OK) {
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_send(req, "{\"ok\":true}", 11);
+        } else {
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_send(req, "{\"ok\":false,\"error\":\"stop_failed\"}", 38);
+        }
+        return ESP_OK;
     } else {
         ESP_LOGW(TAG, "Неизвестная команда: %s", uri);
         httpd_resp_set_type(req, "application/json");
