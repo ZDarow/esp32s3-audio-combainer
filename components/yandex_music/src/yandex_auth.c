@@ -77,6 +77,9 @@ static void flow_reset(yandex_auth_flow_t *flow)
     flow->interval_ms = YANDEX_AUTH_INTERVAL_DEFAULT_S * 1000U;
     flow->lifetime_ms = YANDEX_AUTH_LIFETIME_DEFAULT_S * 1000U;
     flow->poll_in_flight = false;
+    flow->device_code[0] = '\0';
+    flow->user_code[0] = '\0';
+    flow->verification_url[0] = '\0';
 }
 
 /* ----------------------------------------------------------------
@@ -144,6 +147,7 @@ esp_err_t yandex_auth_begin(void)
     }
 
     /* Заполняем состояние потока. */
+    strncpy(s_flow.device_code, device_code.device_code, sizeof(s_flow.device_code) - 1);
     strncpy(s_flow.user_code, device_code.user_code, sizeof(s_flow.user_code) - 1);
     strncpy(s_flow.verification_url, device_code.verification_url,
             sizeof(s_flow.verification_url) - 1);
@@ -238,7 +242,7 @@ static void auth_poll_task(void *pvParameters)
         char json_body[256];
         snprintf(json_body, sizeof(json_body),
                  "{\"client_id\":\"%s\",\"device_code\":\"%s\"}",
-                 YANDEX_AUTH_CLIENT_ID, s_flow.user_code);
+                 YANDEX_AUTH_CLIENT_ID, s_flow.device_code);
 
         char response[512];
         int status_code;

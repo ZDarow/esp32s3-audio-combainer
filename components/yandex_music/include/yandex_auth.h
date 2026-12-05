@@ -74,8 +74,9 @@ typedef enum {
 typedef struct {
     yandex_auth_state_t state;
     yandex_auth_error_t error;       /* последняя ошибка потока */
-    char user_code[YANDEX_AUTH_USER_CODE_MAX + 1];   /* код для пользователя */
-    char verification_url[YANDEX_AUTH_URL_MAX + 1];  /* URL для подтверждения */
+    char device_code[YANDEX_AUTH_DEVICE_CODE_MAX + 1]; /* код для опроса токена */
+    char user_code[YANDEX_AUTH_USER_CODE_MAX + 1];     /* код для пользователя */
+    char verification_url[YANDEX_AUTH_URL_MAX + 1];    /* URL для подтверждения */
     uint32_t issued_ms;    /* когда сервер выдал код */
     uint32_t last_poll_ms; /* когда Started последний опрос */
     uint32_t interval_ms;  /* сервером рекомендуемая пауза между опросами */
