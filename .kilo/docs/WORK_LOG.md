@@ -602,3 +602,14 @@ OTA: ESP_ERR_INVALID_STATE при ota_update_init() — требует Investiga
 - Для полной работы требуется авторизация пользователя через устройство (ввести user_code на сайте Яндекса)
 - Изменённые файлы: components/yandex_music/include/yandex_auth.h, components/yandex_music/include/yandex_session.h, components/yandex_music/src/yandex_auth.c, components/yandex_music/src/yandex_session.c, components/web_server/src/web_socket.c, components/web_server/CMakeLists.txt, main/audio_player.c
 - Коммит f01956a отправлен на GitHub (origin/main)
+
+## [2026-12-05] Реализация audio_player_start() с тестовым тоном 440 Гц (P1)
+- Добавить audio_player_start() - инициализация I2S (WS=4, BCLK=5, DOUT=6) и генерация синуса 440 Гц
+- Добавить audio_player_start_test_tone() / audio_player_stop_test_tone() - управление тоном через задачи
+- Добавить веб-endpoints: POST /api/test/tone/start, POST /api/test/tone/stop, GET /api/test/tone/status
+- Использовать i2s_chan_handle_t (ESP-IDF v5.5 API) вместо i2s_channel_handle_t
+- Добавить #include <math.h> для sin()
+- Тестовый тон не требует сети - полностью автономная проверка аудиоконтура I2S → DAC
+- Изменённые файлы: main/audio_player.c, components/web_server/src/web_socket.c
+- Коммит d2ff337 отправлен на GitHub (origin/main)
+- Плата прошита, captive portal работает, логи чистые
